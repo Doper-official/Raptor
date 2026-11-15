@@ -1,3 +1,4 @@
+
 @echo off
 title RAPTOR JAVA BUILD SYSTEM
 cd /d "%~dp0"
@@ -39,11 +40,14 @@ if errorlevel 1 (
 )
 
 echo.
-echo [2/4] Cleaning previous build...
+echo [2/4] Preparing output directory...
 
-if exist "out\" rmdir /s /q "out"
-mkdir "out"
+REM Create out if it does not exist.
+REM DO NOT DELETE IT: DLLs and resources live here.
 
+if not exist "out\" mkdir "out"
+
+echo.
 echo [3/4] Finding and compiling Java sources...
 
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
@@ -70,6 +74,7 @@ echo       COMPILATION SUCCESSFUL!
 echo ========================================
 echo.
 echo Output directory: out\
+echo Existing DLLs and resources preserved.
 echo.
 
 echo To run Raptor with native access:

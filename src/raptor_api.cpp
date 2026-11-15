@@ -42,6 +42,10 @@ extern "C" RAPTOR_API int raptor_first_app_run(RaptorAppHandle app) {
     return 1;
 }
 
+extern "C" RAPTOR_API const char* raptor_get_version(void) {
+    return rap::RaptorFirstApp::VERSION;
+}
+
 extern "C" RAPTOR_API void raptor_first_app_destroy(RaptorAppHandle app) {
     lastError.clear();
     try {

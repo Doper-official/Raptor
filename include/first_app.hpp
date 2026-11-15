@@ -25,6 +25,7 @@ namespace rap {
     public:
         static constexpr int WIDTH = 800;
         static constexpr int HEIGHT = 600;
+        static constexpr char VERSION[6] = "0.0.6";
 
         const std::string NAME = "Raptor Engine Test Or Smth";
         const float MAX_FRAME_TIME = 0.1f;

@@ -8,28 +8,34 @@ public final class RaptorNative implements AutoCloseable {
     private final NativeBindings bindings;
     private final MemorySegment handle;
 
+    private static final String expectedVersion = "0.0.6";
     private boolean closed = false;
 
     private RaptorNative(Path dllPath) {
-        bindings = new NativeBindings(dllPath);
+        NativeBindings nativeBindings = new NativeBindings(dllPath, expectedVersion);
 
         MemorySegment nativeHandle;
 
-        try{
-            nativeHandle = bindings.create();
+        try {
+            nativeHandle = nativeBindings.create();
 
-            if(nativeHandle.equals(MemorySegment.NULL)) {
-                throw new RuntimeException("Failed to create native handle"
-                + bindings.lastError());
+            if (nativeHandle.equals(MemorySegment.NULL)) {
+                throw new IllegalStateException(
+                        "Failed to create native handle: "
+                                + nativeBindings.lastError()
+                );
             }
+
+        } catch (RuntimeException | Error e) {
+            nativeBindings.close();
+            throw e;
         }
-        catch (RuntimeException e){
-            throw new RuntimeException(
-                    "Raptor creation failed", e
-            );
-        }
+
+        bindings = nativeBindings;
         handle = nativeHandle;
     }
+
+    public static String getVersion() { return expectedVersion;}
 
     public static RaptorNative load() {
         return load(Path.of("raptor.dll"));
