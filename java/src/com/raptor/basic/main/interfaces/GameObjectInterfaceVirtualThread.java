@@ -1,13 +1,15 @@
 package com.raptor.basic.main.interfaces;
 
-public interface GameObjectInterface {
+import com.raptor.basic.main.enums.ScriptState;
+
+public interface GameObjectInterfaceVirtualThread {
     default Thread start() {
         return Thread.startVirtualThread(()-> {
             try{
                 setup();
 
-                boolean stop = false;
-                while(!stop) {
+                ScriptState stop = ScriptState.RP_LOOP_CONTINUE;
+                while(stop == ScriptState.RP_LOOP_CONTINUE) {
                     stop = loop();
                 }
             } finally {
@@ -16,6 +18,6 @@ public interface GameObjectInterface {
         });
     }
     void setup();
-    default boolean loop() { return true; }
+    default ScriptState loop() { return ScriptState.RP_LOOP_END; }
     default void end() {}
 }

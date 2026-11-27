@@ -4,7 +4,7 @@ import com.raptor.basic.main.enums.ScriptState;
 
 public interface ScriptInterfacePlatformThread {
 
-    default Thread start() {
+    default Thread pStart() {
         Thread thread = new Thread(() -> {
             try {
                 setup();

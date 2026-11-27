@@ -37,12 +37,12 @@ final class NativeBindings implements AutoCloseable {
             // Bind native functions first.
 
             create = bind(
-                    "raptor_first_app_create",
+                    "raptor_setup_create",
                     FunctionDescriptor.of(ValueLayout.ADDRESS)
             );
 
             run = bind(
-                    "raptor_first_app_run",
+                    "raptor_setup_run",
                     FunctionDescriptor.of(
                             ValueLayout.JAVA_INT,
                             ValueLayout.ADDRESS
@@ -55,7 +55,7 @@ final class NativeBindings implements AutoCloseable {
             );
 
             destroy = bind(
-                    "raptor_first_app_destroy",
+                    "raptor_setup_destroy",
                     FunctionDescriptor.ofVoid(ValueLayout.ADDRESS)
             );
 

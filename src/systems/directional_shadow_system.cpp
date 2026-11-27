@@ -25,6 +25,7 @@ namespace rap {
     DirectionalShadowSystem::DirectionalShadowSystem(RaptorDevice& device)
         : device{ device } {
         createShadowImages();
+        createShadowSampler();
         createRenderPass();
         createFramebuffers();
         createPipelineLayout();
@@ -70,7 +71,8 @@ namespace rap {
             },
             VK_IMAGE_TILING_OPTIMAL,
             VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT |
-                VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT);
+            VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
+            VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT);
 
         shadowImages.reserve(RaptorSwapChain::MAX_FRAMES_IN_FLIGHT);
         for (int i = 0; i < RaptorSwapChain::MAX_FRAMES_IN_FLIGHT; ++i) {
@@ -79,7 +81,7 @@ namespace rap {
                 VkExtent2D{ SHADOW_MAP_SIZE, SHADOW_MAP_SIZE },
                 depthFormat,
                 VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
-                    VK_IMAGE_USAGE_SAMPLED_BIT,
+                VK_IMAGE_USAGE_SAMPLED_BIT,
                 VK_IMAGE_ASPECT_DEPTH_BIT));
         }
     }
@@ -218,10 +220,44 @@ namespace rap {
         assert(frameIndex >= 0 && frameIndex < static_cast<int>(shadowImages.size()));
         const auto& image = shadowImages[static_cast<size_t>(frameIndex)];
         return {
-            image->getSampler(),
+            shadowSampler,
             image->getImageView(),
             VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
         };
+    }
+
+    void DirectionalShadowSystem::createShadowSampler() {
+        VkSamplerCreateInfo info{};
+        info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+
+        info.magFilter = VK_FILTER_LINEAR;
+        info.minFilter = VK_FILTER_LINEAR;
+
+        info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+
+        info.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+        info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+        info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+
+        info.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
+
+        info.anisotropyEnable = VK_FALSE;
+        info.compareEnable = VK_TRUE;
+        info.compareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+
+        info.minLod = 0.f;
+        info.maxLod = 0.f;
+
+        if (vkCreateSampler(
+            device.device(),
+            &info,
+            nullptr,
+            &shadowSampler
+        ) != VK_SUCCESS) {
+            throw std::runtime_error(
+                "fialed to create shadow sampler"
+            );
+        }
     }
 
     void DirectionalShadowSystem::render(
@@ -314,6 +350,11 @@ namespace rap {
         if (renderPass != VK_NULL_HANDLE) {
             vkDestroyRenderPass(device.device(), renderPass, nullptr);
             renderPass = VK_NULL_HANDLE;
+        }
+
+        if (shadowSampler != VK_NULL_HANDLE) {
+            vkDestroySampler(device.device(), shadowSampler, nullptr);
+            shadowSampler = VK_NULL_HANDLE;
         }
 
         // Framebuffers/render pass go away before the depth image views.

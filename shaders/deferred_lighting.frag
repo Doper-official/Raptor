@@ -28,10 +28,11 @@ ubo;
 layout(set = 1, binding = 0) uniform sampler2D albedoSampler;
 layout(set = 1, binding = 1) uniform sampler2D normalSampler;
 layout(set = 1, binding = 2) uniform sampler2D depthSampler;
-layout(set = 1, binding = 3) uniform sampler2D directionalShadowSampler;
+layout(set = 1, binding = 3) uniform sampler2DShadow directionalShadowSampler;
 
-// Shadows go brrrr
+// Hardware-filtered directional shadows.
 float calculateDirectionalShadow(vec3 worldPos, vec3 normal, vec3 lightDir) {
+
   vec4 lightClip = ubo.directionalLightViewProjection * vec4(worldPos, 1.0);
 
   if (lightClip.w <= 0.0) {
@@ -51,47 +52,22 @@ float calculateDirectionalShadow(vec3 worldPos, vec3 normal, vec3 lightDir) {
 
   float bias = max(0.0012 * (1.0 - nDotL), 0.00025);
 
-  vec2 texelSize = 1.0 / vec2(textureSize(directionalShadowSampler, 0));
+  // Hardware performs bilinear interpolation
+  // between neighboring depth-comparison results.
+  float shadowVisibility =
+      texture(directionalShadowSampler, vec3(shadowUV, lightNdc.z - bias));
 
-  float shadow = 0.0;
-
-  // 3x3 PCF, but with interpolated comparisons.
-  for (int x = -1; x <= 1; ++x) {
-    for (int y = -1; y <= 1; ++y) {
-
-      vec2 sampleUV = shadowUV + vec2(x, y) * texelSize;
-
-      // Don't sample outside the shadow map.
-      if (sampleUV.x < 0.0 || sampleUV.x > 1.0 || sampleUV.y < 0.0 ||
-          sampleUV.y > 1.0) {
-        continue;
-      }
-
-      float storedDepth = texture(directionalShadowSampler, sampleUV).r;
-
-      float depthDifference = lightNdc.z - bias - storedDepth;
-
-      // Interpolate the shadow boundary per fragment.
-      float gradientWidth = max(fwidth(depthDifference) * 1.5, 0.00035);
-
-      float shadowSample =
-          smoothstep(-gradientWidth, gradientWidth, depthDifference);
-
-      shadow += shadowSample;
-    }
-  }
-
-  return shadow / 9.0;
+  return 1.0 - shadowVisibility;
 }
 
 void main() {
+
   vec2 uv = fragUV;
 
   float depth = texture(depthSampler, uv).r;
 
   if (depth >= 0.999999) {
-    // The skybox has already filled this pixel in the swapchain pass.
-    // Do not overwrite it with black when the G-buffer has no geometry.
+    // The skybox has already filled this pixel.
     discard;
   }
 
@@ -113,8 +89,7 @@ void main() {
   // Ambient illumination.
   vec3 lighting = ubo.ambientLightColor.rgb * ubo.ambientLightColor.w * albedo;
 
-  // The UBO stores ray direction.
-  // Flip it to point toward the sun.
+  // Flip stored ray direction to point toward the sun.
   vec3 lightDir = normalize(-ubo.directionalLightDirection.xyz);
 
   vec3 directionalColor =
@@ -135,6 +110,7 @@ void main() {
   float specularFactor = 0.0;
 
   if (diffuseFactor > 0.0) {
+
     vec3 halfwayDir = normalize(lightDir + viewDir);
 
     specularFactor = pow(max(dot(normal, halfwayDir), 0.0), 32.0);
@@ -144,8 +120,8 @@ void main() {
 
   lighting += diffuseLight + specularLight;
 
-  // Point lights are still supported.
-  // They don't have shadow maps yet. Cube maps later :D
+  // Point lights.
+  // No shadow maps for point lights yet.
   int lightCount = clamp(ubo.numLights, 0, MAX_LIGHTS);
 
   for (int i = 0; i < lightCount; ++i) {
@@ -167,6 +143,7 @@ void main() {
     float pointSpecularFactor = 0.0;
 
     if (pointDiffuseFactor > 0.0) {
+
       vec3 halfwayDir = normalize(pointLightDir + viewDir);
 
       pointSpecularFactor = pow(max(dot(normal, halfwayDir), 0.0), 32.0);

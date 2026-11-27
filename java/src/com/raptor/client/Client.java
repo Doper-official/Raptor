@@ -1,9 +1,7 @@
-package apps;
+package com.raptor.client;
 
-import com.raptor.basic.main.interfaces.ScriptInterface;
 import com.raptor.basic.main.interfaces.ScriptInterfacePlatformThread;
 import com.raptor.natives.RaptorNative;
-import com.raptor.basic.main.enums.ScriptState;
 
 public class Client implements ScriptInterfacePlatformThread {
 

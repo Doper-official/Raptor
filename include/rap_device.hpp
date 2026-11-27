@@ -49,6 +49,8 @@ class RaptorDevice {
   RaptorDevice &operator=(
       RaptorDevice &&) = delete;
 
+  static constexpr uint32_t RAPTOR_VULKAN_API = VK_API_VERSION_1_3;
+
   VkCommandPool getCommandPool() {
     return commandPool;
   }

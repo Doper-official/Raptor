@@ -14,15 +14,16 @@ extern "C" {
     typedef void* RaptorAppHandle;
 
     // Creates the C++ RaptorFirstApp. Returns NULL on failure.
-    RAPTOR_API RaptorAppHandle raptor_first_app_create(void);
+    RAPTOR_API RaptorAppHandle raptor_setup_create(void);
 
     // Runs the application's event/render loop. Returns 0 on success, nonzero on failure.
-    RAPTOR_API int raptor_first_app_run(RaptorAppHandle app);
+    RAPTOR_API int raptor_setup_run(RaptorAppHandle app);
 
     // Destroys an application handle created by raptor_first_app_create.
-    RAPTOR_API void raptor_first_app_destroy(RaptorAppHandle app);
+    RAPTOR_API void raptor_setup_destroy(RaptorAppHandle app);
 
     //returns the raptorVersion
+    RAPTOR_API const char* raptor_get_version(void);
     RAPTOR_API const char* raptor_get_version(void);
 
     // Returns a thread-local UTF-8 error string for the most recent failed call.

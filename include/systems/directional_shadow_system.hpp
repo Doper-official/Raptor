@@ -36,6 +36,7 @@ namespace rap {
         void createFramebuffers();
         void createPipelineLayout();
         void createPipeline();
+        void createShadowSampler();
         void cleanup();
 
         RaptorDevice& device;
@@ -43,6 +44,7 @@ namespace rap {
         VkRenderPass renderPass{ VK_NULL_HANDLE };
         VkPipelineLayout pipelineLayout{ VK_NULL_HANDLE };
         std::unique_ptr<RaptorPipeline> pipeline;
+        VkSampler shadowSampler{ VK_NULL_HANDLE };
         std::vector<std::unique_ptr<RaptorImage>> shadowImages;
         std::vector<VkFramebuffer> framebuffers;
     };

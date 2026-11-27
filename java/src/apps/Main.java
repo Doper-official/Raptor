@@ -1,15 +1,13 @@
 package apps;
 
-import com.raptor.natives.RaptorNative;
+import com.raptor.client.Client;
 
 public class Main {
     public static void main(String[] args) throws Throwable {
 
-        System.out.println("loading Raptor");
         Client client =  new Client();
-        System.out.println("Started");
-        Thread script = client.start();
+        Thread script = client.pStart();
         script.join();
-        System.out.println("Done");
+
     }
 }

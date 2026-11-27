@@ -12,7 +12,7 @@ namespace {
     }
 }
 
-extern "C" RAPTOR_API RaptorAppHandle raptor_first_app_create(void) {
+extern "C" RAPTOR_API RaptorAppHandle raptor_setup_create(void) {
     lastError.clear();
     try {
         return static_cast<RaptorAppHandle>(new rap::RaptorFirstApp{});
@@ -24,7 +24,7 @@ extern "C" RAPTOR_API RaptorAppHandle raptor_first_app_create(void) {
     return nullptr;
 }
 
-extern "C" RAPTOR_API int raptor_first_app_run(RaptorAppHandle app) {
+extern "C" RAPTOR_API int raptor_setup_run(RaptorAppHandle app) {
     lastError.clear();
     if (app == nullptr) {
         lastError = "raptor_first_app_run received a null application handle";
@@ -46,7 +46,7 @@ extern "C" RAPTOR_API const char* raptor_get_version(void) {
     return rap::RaptorFirstApp::VERSION;
 }
 
-extern "C" RAPTOR_API void raptor_first_app_destroy(RaptorAppHandle app) {
+extern "C" RAPTOR_API void raptor_setup_destroy(RaptorAppHandle app) {
     lastError.clear();
     try {
         delete static_cast<rap::RaptorFirstApp*>(app);
