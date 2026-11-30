@@ -6,6 +6,10 @@ A custom, modular game engine built with **C++23 and Vulkan**.
 
 Raptor is focused on real-time rendering, native performance, modular architecture, and Java-to-C++ interoperability through the Java Foreign Function and Memory API.
 
+Project Start Date: August 18th 2026
+Project GIT Upload Date: October 17th 2026
+Project Latest Update Date: November 30th 2026
+
 ---
 
 ## Features
