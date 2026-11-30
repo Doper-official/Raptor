@@ -3,17 +3,35 @@
 //std
 #include <array>
 #include <stdexcept>
+#include <algorithm>
+#include <cstdint>
 
 namespace rap {
 	
 	VirtualShadowMapSystem::VirtualShadowMapSystem(
 		RaptorDevice& device
 	) : device{ device } {
+
+		//initialise the virtual page table
+		pageTable.resize(
+			VIRTUAL_PAGE_TABLE_SIZE,
+			INVALID_PAGE
+		);
+
+		//fill the physical page allocator
+		freePages.reserve(PHYSICAL_PAGE_COUNT);
+
+		for (uint32_t i = PHYSICAL_PAGE_COUNT; i > 0; --i) {
+			freePages.push_back(i - 1);
+		}
 		
 		createDepthAtlas();
 		createRenderPass();
 		createFramebuffer();
 		initialiseAtlas();
+
+		createPageTable();
+		initialisePageTable();
 	}
 
 	VirtualShadowMapSystem::~VirtualShadowMapSystem() {
@@ -43,6 +61,237 @@ namespace rap {
 			VK_IMAGE_USAGE_TRANSFER_DST_BIT,
 			VK_IMAGE_ASPECT_DEPTH_BIT
 		);
+	}
+
+	void VirtualShadowMapSystem::createPageTable() {
+
+		//verify that R32 supports storage and sampling.
+		VkFormat supportedFormat = device.findSupportedFormat(
+			{ PAGE_TABLE_FORMAT },
+			VK_IMAGE_TILING_OPTIMAL,
+			VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT |
+			VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT
+		);
+
+		if (supportedFormat != PAGE_TABLE_FORMAT) {
+			throw std::runtime_error(
+				"R32_UINT page table format unavailable"
+			);
+		}
+
+		VkImageCreateInfo imageInfo{};
+
+		imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+		imageInfo.imageType = VK_IMAGE_TYPE_2D;
+		imageInfo.extent.width = VIRTUAL_PAGE_COUNT;
+		imageInfo.extent.height = VIRTUAL_PAGE_COUNT;
+		imageInfo.extent.depth = 1;
+		imageInfo.mipLevels = 1;
+		imageInfo.arrayLayers = 1;
+		imageInfo.format = PAGE_TABLE_FORMAT;
+		imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+		imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+		imageInfo.usage =
+			VK_IMAGE_USAGE_STORAGE_BIT |
+			VK_IMAGE_USAGE_SAMPLED_BIT |
+			VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+		imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+		imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+		device.createImageWithInfo(
+			imageInfo,
+			VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+			pageTableImage,
+			pageTableMemory
+		);
+		
+		//create the imageView
+		VkImageViewCreateInfo viewInfo{};
+		viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+		viewInfo.image = pageTableImage;
+		viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+		viewInfo.format = PAGE_TABLE_FORMAT;
+
+		viewInfo.subresourceRange.aspectMask =
+			VK_IMAGE_ASPECT_COLOR_BIT;
+
+		viewInfo.subresourceRange.baseMipLevel = 0;
+		viewInfo.subresourceRange.levelCount = 1;
+		viewInfo.subresourceRange.baseArrayLayer = 0;
+		viewInfo.subresourceRange.layerCount = 1;
+
+		if (vkCreateImageView(
+			device.device(),
+			&viewInfo,
+			nullptr,
+			&pageTableImageView
+		) != VK_SUCCESS) {
+			throw std::runtime_error(
+				"failed to create vsm page table image view"
+			);
+		}
+		//create CPU-visible staging buffer
+		const VkDeviceSize pageTableSize =
+			sizeof(uint32_t) * VIRTUAL_PAGE_TABLE_SIZE;
+
+		pageTableStagingBuffer = std::make_unique<RapBuffer>(
+			device,
+			pageTableSize,
+			1,
+			VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+			VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+			VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+		);
+
+		if (pageTableStagingBuffer->map() != VK_SUCCESS) {
+			throw std::runtime_error(
+				"failed to map vsm page table staging buffer"
+			);
+		}
+	}
+
+	void VirtualShadowMapSystem::uploadPageTable(
+		VkCommandBuffer commandBuffer
+	) {
+
+		const VkDeviceSize pageTableSize =
+			sizeof(uint32_t) * VIRTUAL_PAGE_TABLE_SIZE;
+
+		//copy cpu page-table data into the staging buffer
+		pageTableStagingBuffer->writeToBuffer(
+			pageTable.data(),
+			pageTableSize
+		);
+
+		//transition pagetable image into transfer destination layout
+		VkImageMemoryBarrier toTransfer{};
+
+		toTransfer.sType =
+			VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+
+		toTransfer.oldLayout = pageTableLayout;
+
+		toTransfer.newLayout =
+			VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+
+		toTransfer.srcQueueFamilyIndex =
+			VK_QUEUE_FAMILY_IGNORED;
+		
+		toTransfer.dstQueueFamilyIndex =
+			VK_QUEUE_FAMILY_IGNORED;
+
+		toTransfer.image = pageTableImage;
+
+		toTransfer.subresourceRange.aspectMask =
+			VK_IMAGE_ASPECT_COLOR_BIT;
+
+		toTransfer.subresourceRange.levelCount = 1;
+		toTransfer.subresourceRange.layerCount = 1;
+
+		toTransfer.srcAccessMask =
+			pageTableLayout == VK_IMAGE_LAYOUT_UNDEFINED
+			? 0
+			: VK_ACCESS_SHADER_READ_BIT |
+			VK_ACCESS_SHADER_WRITE_BIT;
+
+		toTransfer.dstAccessMask =
+			VK_ACCESS_TRANSFER_WRITE_BIT;
+
+		vkCmdPipelineBarrier(
+			commandBuffer,
+			pageTableLayout == VK_IMAGE_LAYOUT_UNDEFINED
+			? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT
+			: VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+			VK_PIPELINE_STAGE_TRANSFER_BIT,
+			0,
+			0, nullptr,
+			0, nullptr,
+			0, &toTransfer
+		);
+
+		//Copy Staging Buffer into the GPU image
+
+		VkBufferImageCopy copyRegion{};
+
+		copyRegion.bufferOffset = 0;
+		copyRegion.bufferRowLength = 0;
+		copyRegion.bufferImageHeight = 0;
+
+		copyRegion.imageSubresource.aspectMask =
+			VK_IMAGE_ASPECT_COLOR_BIT;
+
+		copyRegion.imageSubresource.mipLevel = 0;
+		copyRegion.imageSubresource.baseArrayLayer = 0;
+		copyRegion.imageSubresource.layerCount = 1;
+
+		copyRegion.imageOffset = { 0, 0, 0 };
+
+		copyRegion.imageExtent = {
+			VIRTUAL_PAGE_COUNT,
+			VIRTUAL_PAGE_COUNT,
+			1
+		};
+
+		vkCmdCopyBufferToImage(
+			commandBuffer,
+			pageTableStagingBuffer->getBuffer(),
+			pageTableImage,
+			VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+			1,
+			&copyRegion
+		);
+
+		//make uploaded data available to shaders
+		VkImageMemoryBarrier toShader{};
+
+		toShader.sType =
+			VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+
+		toShader.oldLayout =
+			VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+
+		toShader.newLayout =
+			VK_IMAGE_LAYOUT_GENERAL;
+
+		toShader.srcQueueFamilyIndex =
+			VK_QUEUE_FAMILY_IGNORED;
+
+		toShader.dstQueueFamilyIndex =
+			VK_QUEUE_FAMILY_IGNORED;
+
+		toShader.image = pageTableImage;
+
+		toShader.subresourceRange =
+			toTransfer.subresourceRange;
+
+		toShader.srcAccessMask =
+			VK_ACCESS_TRANSFER_WRITE_BIT;
+
+		toShader.dstAccessMask =
+			VK_ACCESS_SHADER_READ_BIT |
+			VK_ACCESS_SHADER_WRITE_BIT;
+
+		vkCmdPipelineBarrier(
+			commandBuffer,
+			VK_PIPELINE_STAGE_TRANSFER_BIT,
+			VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+			0,
+			0, nullptr,
+			0, nullptr,
+			0, &toShader
+		);
+
+		pageTableLayout = VK_IMAGE_LAYOUT_GENERAL;
+	}
+
+	void VirtualShadowMapSystem::initialisePageTable() {
+
+		VkCommandBuffer commandBuffer =
+			device.beginSingleTimeCommands();
+
+		uploadPageTable(commandBuffer);
+
+		device.endSingleTimeCommands(commandBuffer);
 	}
 
 	void VirtualShadowMapSystem::createRenderPass() {
@@ -276,6 +525,94 @@ namespace rap {
 		device.endSingleTimeCommands(commandBuffer);
 	}
 
+	uint32_t VirtualShadowMapSystem::getVirtualPageIndex(
+		uint32_t x,
+		uint32_t y
+	) const {
+		return y * VIRTUAL_PAGE_COUNT + x;
+	}
+
+	void VirtualShadowMapSystem::validateVirtualPage(
+		uint32_t x,
+		uint32_t y
+	) const {
+
+		if (x >= VIRTUAL_PAGE_COUNT || y >= VIRTUAL_PAGE_COUNT) {
+			throw std::runtime_error(
+				"VSM virtual shadow map is out of range"
+			);
+		}
+	}
+
+	uint32_t VirtualShadowMapSystem::allocatePage(
+		uint32_t virtualPageX,
+		uint32_t virtualPageY
+	) {
+
+		validateVirtualPage(virtualPageX, virtualPageY);
+
+		const uint32_t virtualIndex =
+			getVirtualPageIndex(virtualPageX, virtualPageY);
+
+		//already allocated?
+		if (pageTable[virtualIndex] != INVALID_PAGE) {
+			return pageTable[virtualIndex];
+		}
+
+		//if no free pages available
+		if (freePages.empty()) {
+			return INVALID_PAGE;
+		}
+
+		const uint32_t physicalPage = freePages.back();
+		freePages.pop_back();
+
+		pageTable[virtualIndex] = physicalPage;
+		allocatedPageCount++;
+		
+		return physicalPage;
+	}
+
+	void VirtualShadowMapSystem::releasePage(
+		uint32_t virtualPageX,
+		uint32_t virtualPageY
+	) {
+
+		validateVirtualPage(virtualPageX, virtualPageY);
+
+		const uint32_t virtualIndex =
+			getVirtualPageIndex(virtualPageY, virtualPageY);
+
+		const uint32_t physicalPage = pageTable[virtualIndex];
+
+		if (physicalPage == INVALID_PAGE) {
+			return;
+		}
+
+		pageTable[virtualIndex] = INVALID_PAGE;
+
+		freePages.push_back(physicalPage);
+
+		allocatedPageCount--;
+	}
+
+	//get funcs
+	uint32_t VirtualShadowMapSystem::getPhysicalPage(
+		uint32_t virtualPageX,
+		uint32_t virtualPageY
+	) const {
+
+		validateVirtualPage(virtualPageX, virtualPageY);
+
+		return pageTable[
+			getVirtualPageIndex(virtualPageX, virtualPageY)
+		];
+	}
+
+	uint32_t VirtualShadowMapSystem::getAllocatedPageCount() const {
+		return allocatedPageCount;
+	}
+
 	VkImage VirtualShadowMapSystem::getAtlasImage() const {
 		return depthAtlas->getImage();
 	}
@@ -292,6 +629,7 @@ namespace rap {
 		return depthAtlas->getSampler();
 	}
 
+	//cleanup
 	void VirtualShadowMapSystem::cleanup() {
 
 		if (framebuffer != VK_NULL_HANDLE) {
@@ -307,5 +645,37 @@ namespace rap {
 		}
 
 		depthAtlas.reset();
+
+		pageTableStagingBuffer.reset();
+
+		if (pageTableImageView != VK_NULL_HANDLE) {
+			vkDestroyImageView(
+				device.device(),
+				pageTableImageView,
+				nullptr
+			);
+
+			pageTableImageView = VK_NULL_HANDLE;
+		}
+
+		if (pageTableImage != VK_NULL_HANDLE) {
+			vkDestroyImage(
+				device.device(),
+				pageTableImage,
+				nullptr
+			);
+
+			pageTableImage == VK_NULL_HANDLE;
+		}
+
+		if (pageTableMemory != VK_NULL_HANDLE) {
+			vkFreeMemory(
+				device.device(),
+				pageTableMemory,
+				nullptr
+			);
+
+			pageTableMemory = VK_NULL_HANDLE;
+		}
 	}
 }

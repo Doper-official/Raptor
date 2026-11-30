@@ -1,5 +1,7 @@
 # Raptor
 
+### "It was supposed to be a small school project (oopsies)."
+
 A custom, modular game engine built with **C++23 and Vulkan**.
 
 Raptor is focused on real-time rendering, native performance, modular architecture, and Java-to-C++ interoperability through the Java Foreign Function and Memory API.
@@ -52,6 +54,9 @@ Raptor is focused on real-time rendering, native performance, modular architectu
 - Automatic dependency fetching through CMake FetchContent.
 - Separate Test and Release build directories.
 - Native console launcher.
+
+### Line Count (excluding build systems)
+- ~12232
 
 ---
 
@@ -122,7 +127,7 @@ Required software:
 - CMake 3.20 or newer.
 - Visual Studio 2022 or newer with C/C++ development tools.
 - Vulkan SDK.
-- Java Development Kit 22 or newer.
+- Java Development Kit 27 recomended.
 - Git.
 - Ninja (if using the Ninja generator).
 
