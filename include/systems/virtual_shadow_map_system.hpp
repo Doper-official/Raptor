@@ -21,7 +21,7 @@ namespace rap {
 			VIRTUAL_RESOLUTION / PAGE_SIZE;
 
 		static constexpr uint32_t VIRTUAL_PAGE_TABLE_SIZE =
-			VIRTUAL_RESOLUTION * PAGE_SIZE;
+			VIRTUAL_PAGE_COUNT * VIRTUAL_PAGE_COUNT;
 
 		static constexpr uint32_t ATLAS_PAGE_COUNT = 32;
 

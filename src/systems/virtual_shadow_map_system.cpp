@@ -581,7 +581,7 @@ namespace rap {
 		validateVirtualPage(virtualPageX, virtualPageY);
 
 		const uint32_t virtualIndex =
-			getVirtualPageIndex(virtualPageY, virtualPageY);
+			getVirtualPageIndex(virtualPageX, virtualPageY);
 
 		const uint32_t physicalPage = pageTable[virtualIndex];
 
@@ -665,7 +665,7 @@ namespace rap {
 				nullptr
 			);
 
-			pageTableImage == VK_NULL_HANDLE;
+			pageTableImage = VK_NULL_HANDLE;
 		}
 
 		if (pageTableMemory != VK_NULL_HANDLE) {
