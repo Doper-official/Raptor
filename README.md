@@ -60,7 +60,7 @@ Project Latest Update Date: November 30th 2026
 - Native console launcher.
 
 ### Line Count (excluding build systems)
-- ~12232
+- ~12691
 
 ---
 
