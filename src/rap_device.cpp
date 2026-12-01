@@ -385,7 +385,31 @@ namespace rap {
 
             std::cout << "\nFound GPU: "
                 << deviceProperties.deviceName
+                << "\n  Driver-advertised Vulkan API: "
+                << VK_VERSION_MAJOR(deviceProperties.apiVersion) << "."
+                << VK_VERSION_MINOR(deviceProperties.apiVersion) << "."
+                << VK_VERSION_PATCH(deviceProperties.apiVersion)
+                << "\n  Raptor requested Vulkan API: "
+                << VK_VERSION_MAJOR(RAPTOR_VULKAN_API) << "."
+                << VK_VERSION_MINOR(RAPTOR_VULKAN_API) << "."
+                << VK_VERSION_PATCH(RAPTOR_VULKAN_API)
                 << '\n';
+
+            // A physical device can only be used with the Vulkan API version
+            // advertised by its installed driver. Check this before running
+            // the rest of the suitability checks so the rejection is explicit.
+            if (deviceProperties.apiVersion < RAPTOR_VULKAN_API) {
+                std::cout << "  Rejected: installed driver advertises Vulkan "
+                    << VK_VERSION_MAJOR(deviceProperties.apiVersion) << "."
+                    << VK_VERSION_MINOR(deviceProperties.apiVersion) << "."
+                    << VK_VERSION_PATCH(deviceProperties.apiVersion)
+                    << ", but Raptor requires Vulkan "
+                    << VK_VERSION_MAJOR(RAPTOR_VULKAN_API) << "."
+                    << VK_VERSION_MINOR(RAPTOR_VULKAN_API) << "."
+                    << VK_VERSION_PATCH(RAPTOR_VULKAN_API)
+                    << ". Update the graphics driver or use a compatible build.\n";
+                continue;
+            }
 
             if (!isDeviceSuitable(device)) {
                 std::cout << "  Rejected: device is not suitable\n";
@@ -648,16 +672,6 @@ namespace rap {
     }
 
     bool RaptorDevice::isDeviceSuitable(VkPhysicalDevice device) {
-        VkPhysicalDeviceProperties deviceProperties{};
-        vkGetPhysicalDeviceProperties(device, &deviceProperties);
-
-        if (deviceProperties.apiVersion < VK_API_VERSION_1_3) {
-            std::cout << "  Rejected: Vulkan 1.3 is required (device supports "
-                << VK_VERSION_MAJOR(deviceProperties.apiVersion) << "."
-                << VK_VERSION_MINOR(deviceProperties.apiVersion) << ").\n";
-            return false;
-        }
-
         QueueFamilyIndices indices =
             findQueueFamilies(device);
 
@@ -675,7 +689,7 @@ namespace rap {
                 !swapChainSupport.presentModes.empty();
         }
 
-        VkPhysicalDeviceFeatures supportedFeatures;
+        VkPhysicalDeviceFeatures supportedFeatures{};
         vkGetPhysicalDeviceFeatures(
             device,
             &supportedFeatures);
