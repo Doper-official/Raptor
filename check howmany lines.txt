@@ -1,0 +1,4 @@
+git ls-files |
+grep -E '\.(cpp|hpp|h|c|java|glsl|vert|frag|comp)$' |
+xargs wc -l |
+sort -nr
