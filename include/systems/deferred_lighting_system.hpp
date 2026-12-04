@@ -4,6 +4,7 @@
 #include "rap_pipeline.hpp"
 #include "rap_frame_info.hpp"
 #include "buffers/rap_geometry_buffer.hpp"
+#include "systems/virtual_shadow_map_system.hpp"
 
 #include <memory>
 #include <vector>
@@ -27,7 +28,9 @@ namespace rap {
         void updateDescriptorSet(
             int frameIndex,
             const RaptorGeometryBuffer& geometryBuffer,
-            const VkDescriptorImageInfo& shadowMapInfo);
+            const VkDescriptorImageInfo& shadowMapInfo,
+            const VirtualShadowMapSystem& vsm
+        );
 
         // Call inside the swapchain render pass, after the geometry pass has ended.
         void render(FrameInfo& frameInfo);

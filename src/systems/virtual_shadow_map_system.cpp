@@ -206,7 +206,7 @@ namespace rap {
 			0,
 			0, nullptr,
 			0, nullptr,
-			0, &toTransfer
+			1, &toTransfer
 		);
 
 		//Copy Staging Buffer into the GPU image
@@ -268,17 +268,16 @@ namespace rap {
 			VK_ACCESS_TRANSFER_WRITE_BIT;
 
 		toShader.dstAccessMask =
-			VK_ACCESS_SHADER_READ_BIT |
-			VK_ACCESS_SHADER_WRITE_BIT;
+			VK_ACCESS_SHADER_READ_BIT;
 
 		vkCmdPipelineBarrier(
 			commandBuffer,
 			VK_PIPELINE_STAGE_TRANSFER_BIT,
-			VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+			VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
 			0,
 			0, nullptr,
 			0, nullptr,
-			0, &toShader
+			1, &toShader
 		);
 
 		pageTableLayout = VK_IMAGE_LAYOUT_GENERAL;
@@ -627,6 +626,18 @@ namespace rap {
 
 	VkSampler VirtualShadowMapSystem::getAtlasSampler() const {
 		return depthAtlas->getSampler();
+	}
+
+	VkImage VirtualShadowMapSystem::getPageTableImage() const {
+		return pageTableImage;
+	}
+
+	VkImageView VirtualShadowMapSystem::getPageTableImageView() const {
+		return pageTableImageView;
+	}
+
+	VkFormat VirtualShadowMapSystem::getPageTableFormat() const {
+		return PAGE_TABLE_FORMAT;
 	}
 
 	//cleanup

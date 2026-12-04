@@ -3,6 +3,8 @@
 layout(location = 0) in vec2 fragUV;
 layout(location = 0) out vec4 outColor;
 
+layout(set = 1, binding = 4, r32ui) uniform readonly uimage2D virtualPageTable;
+
 const int MAX_LIGHTS = 10;
 
 struct PointLight {

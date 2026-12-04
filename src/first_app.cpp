@@ -6,6 +6,7 @@
 #include "systems/simple_render_system.hpp"
 #include "systems/point_light_system.hpp"
 #include "systems/deferred_lighting_system.hpp"
+#include "systems/virtual_shadow_map_system.hpp"
 #include "systems/directional_shadow_system.hpp"
 #include "systems/skybox_system.hpp"
 #include "rap_window.hpp"
@@ -323,6 +324,7 @@ namespace rap {
         // Sun first: every frame gets its own depth map so overlapping frames
         // never write/read the same shadow image at the same time.
         DirectionalShadowSystem directionalShadowSystem{ device };
+        VirtualShadowMapSystem virtualShadowMapSystem{ device };
 
         // Geometry pass: writes albedo, normal, and depth.
         SimpleRenderSystem simpleRenderSystem{
@@ -481,11 +483,15 @@ namespace rap {
                     frameInfo,
                     ubo.directionalLightViewProjection);
 
+				virtualShadowMapSystem.uploadPageTable(commandBuffer
+				);
+
                 // Update this frame's G-buffer + shadow-map descriptors.
                 deferredLightingSystem.updateDescriptorSet(
                     frameIndex,
                     rapRenderer.getCurrentGeometryBuffer(),
-                    directionalShadowSystem.getDescriptorInfo(frameIndex)
+                    directionalShadowSystem.getDescriptorInfo(frameIndex),
+                    virtualShadowMapSystem
                 );
 
                 // Bind this frame's G-buffer depth image to the

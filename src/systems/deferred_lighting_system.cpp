@@ -62,13 +62,17 @@ namespace rap {
             throw std::runtime_error("Failed to create deferred-lighting image sampler!");
         }
 
-        std::array<VkDescriptorSetLayoutBinding, 4> bindings{};
+        std::array<VkDescriptorSetLayoutBinding, 5> bindings{};
         for (uint32_t i = 0; i < bindings.size(); ++i) {
             bindings[i].binding = i;
-            bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             bindings[i].descriptorCount = 1;
             bindings[i].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
             bindings[i].pImmutableSamplers = nullptr;
+
+			bindings[i].descriptorType =
+                i == 4
+                ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
+				: VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         }
 
         VkDescriptorSetLayoutCreateInfo layoutInfo{};
@@ -82,15 +86,17 @@ namespace rap {
         }
 
         constexpr uint32_t frameCount = RaptorSwapChain::MAX_FRAMES_IN_FLIGHT;
-        VkDescriptorPoolSize poolSize{};
-        poolSize.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        poolSize.descriptorCount = frameCount * 4;
+        VkDescriptorPoolSize poolSizes[2]{};
+        poolSizes[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        poolSizes[0].descriptorCount = frameCount * 4;
+        poolSizes[1].type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+        poolSizes[1].descriptorCount = frameCount;
 
         VkDescriptorPoolCreateInfo poolInfo{};
         poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
         poolInfo.maxSets = frameCount;
-        poolInfo.poolSizeCount = 1;
-        poolInfo.pPoolSizes = &poolSize;
+        poolInfo.poolSizeCount = 2;
+        poolInfo.pPoolSizes = poolSizes;
 
         if (vkCreateDescriptorPool(device.device(), &poolInfo, nullptr, &descriptorPool) != VK_SUCCESS) {
             throw std::runtime_error("Failed to create deferred-lighting descriptor pool!");
@@ -152,7 +158,9 @@ namespace rap {
     void DeferredLightingSystem::updateDescriptorSet(
         int frameIndex,
         const RaptorGeometryBuffer& geometryBuffer,
-        const VkDescriptorImageInfo& shadowMapInfo) {
+        const VkDescriptorImageInfo& shadowMapInfo,
+		const VirtualShadowMapSystem& vsm
+    ) {
 
         assert(frameIndex >= 0 && frameIndex < static_cast<int>(gBufferDescriptorSets.size()) &&
             "Deferred-lighting frame index is out of bounds!");
@@ -164,8 +172,8 @@ namespace rap {
             shadowMapInfo
         }};
 
-        std::array<VkWriteDescriptorSet, 4> writes{};
-        for (uint32_t i = 0; i < writes.size(); ++i) {
+        std::array<VkWriteDescriptorSet, 5> writes{};
+        for (uint32_t i = 0; i < imageInfos.size(); ++i) {
             writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             writes[i].dstSet = gBufferDescriptorSets[frameIndex];
             writes[i].dstBinding = i;
@@ -174,6 +182,19 @@ namespace rap {
             writes[i].descriptorCount = 1;
             writes[i].pImageInfo = &imageInfos[i];
         }
+        
+        //Vsm page table
+		VkDescriptorImageInfo pageTableInfo{};
+		pageTableInfo.imageView = vsm.getPageTableImageView();
+		pageTableInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+
+		writes[4].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+		writes[4].dstSet = gBufferDescriptorSets[frameIndex];
+		writes[4].dstBinding = 4;
+        writes[4].dstArrayElement = 0;
+		writes[4].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+		writes[4].descriptorCount = 1;
+		writes[4].pImageInfo = &pageTableInfo;
 
         vkUpdateDescriptorSets(
             device.device(),
