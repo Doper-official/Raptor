@@ -62,7 +62,7 @@ namespace rap {
             throw std::runtime_error("Failed to create deferred-lighting image sampler!");
         }
 
-        std::array<VkDescriptorSetLayoutBinding, 5> bindings{};
+        std::array<VkDescriptorSetLayoutBinding, 6> bindings{};
         for (uint32_t i = 0; i < bindings.size(); ++i) {
             bindings[i].binding = i;
             bindings[i].descriptorCount = 1;
@@ -88,7 +88,7 @@ namespace rap {
         constexpr uint32_t frameCount = RaptorSwapChain::MAX_FRAMES_IN_FLIGHT;
         VkDescriptorPoolSize poolSizes[2]{};
         poolSizes[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        poolSizes[0].descriptorCount = frameCount * 4;
+        poolSizes[0].descriptorCount = frameCount * 5;
         poolSizes[1].type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
         poolSizes[1].descriptorCount = frameCount;
 
@@ -159,47 +159,71 @@ namespace rap {
         int frameIndex,
         const RaptorGeometryBuffer& geometryBuffer,
         const VkDescriptorImageInfo& shadowMapInfo,
-		const VirtualShadowMapSystem& vsm
+        const VirtualShadowMapSystem& vsm
     ) {
-
-        assert(frameIndex >= 0 && frameIndex < static_cast<int>(gBufferDescriptorSets.size()) &&
+        assert(frameIndex >= 0 &&
+            frameIndex < static_cast<int>(gBufferDescriptorSets.size()) &&
             "Deferred-lighting frame index is out of bounds!");
 
-        const std::array<VkDescriptorImageInfo, 4> imageInfos{{
-            { imageSampler, geometryBuffer.getAlbedoImageView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
-            { imageSampler, geometryBuffer.getNormalImageView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
-            { imageSampler, geometryBuffer.getDepthImageView(), VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL },
+        const std::array<VkDescriptorImageInfo, 4> imageInfos{ {
+            { imageSampler, geometryBuffer.getAlbedoImageView(),
+                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+            { imageSampler, geometryBuffer.getNormalImageView(),
+                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+            { imageSampler, geometryBuffer.getDepthImageView(),
+                VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL },
             shadowMapInfo
-        }};
+        } };
 
-        std::array<VkWriteDescriptorSet, 5> writes{};
+        std::array<VkWriteDescriptorSet, 6> writes{};
+
+        // Bindings 0–3: G-buffer images and directional shadow map
         for (uint32_t i = 0; i < imageInfos.size(); ++i) {
             writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             writes[i].dstSet = gBufferDescriptorSets[frameIndex];
             writes[i].dstBinding = i;
             writes[i].dstArrayElement = 0;
-            writes[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            writes[i].descriptorType =
+                VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             writes[i].descriptorCount = 1;
             writes[i].pImageInfo = &imageInfos[i];
         }
-        
-        //Vsm page table
-		VkDescriptorImageInfo pageTableInfo{};
-		pageTableInfo.imageView = vsm.getPageTableImageView();
-		pageTableInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
 
-		writes[4].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-		writes[4].dstSet = gBufferDescriptorSets[frameIndex];
-		writes[4].dstBinding = 4;
+        // Binding 4: VSM page table
+        VkDescriptorImageInfo pageTableInfo{};
+        pageTableInfo.imageView = vsm.getPageTableImageView();
+        pageTableInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+
+        writes[4].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[4].dstSet = gBufferDescriptorSets[frameIndex];
+        writes[4].dstBinding = 4;
         writes[4].dstArrayElement = 0;
-		writes[4].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-		writes[4].descriptorCount = 1;
-		writes[4].pImageInfo = &pageTableInfo;
+        writes[4].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+        writes[4].descriptorCount = 1;
+        writes[4].pImageInfo = &pageTableInfo;
+
+        // Binding 5: VSM physical depth atlas
+        VkDescriptorImageInfo atlasInfo{};
+        atlasInfo.sampler = vsm.getAtlasSampler();
+        atlasInfo.imageView = vsm.getAtlasImageView();
+        atlasInfo.imageLayout =
+            VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+
+        writes[5].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[5].dstSet = gBufferDescriptorSets[frameIndex];
+        writes[5].dstBinding = 5;
+        writes[5].dstArrayElement = 0;
+        writes[5].descriptorType =
+            VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        writes[5].descriptorCount = 1;
+        writes[5].pImageInfo = &atlasInfo;
 
         vkUpdateDescriptorSets(
             device.device(),
-            static_cast<uint32_t>(writes.size()), writes.data(),
-            0, nullptr);
+            static_cast<uint32_t>(writes.size()),
+            writes.data(),
+            0,
+            nullptr);
     }
 
     void DeferredLightingSystem::render(FrameInfo& frameInfo) {

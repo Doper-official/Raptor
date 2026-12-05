@@ -71,6 +71,23 @@ namespace rap {
 		//records the cpu page-table mirror uploaded into a command buffer
 		//call before gpu shaders consume the page table
 		void uploadPageTable(VkCommandBuffer commandBuffer);
+
+		void beginPageRendering(
+			VkCommandBuffer commandBuffer,
+			uint32_t physicalPage
+		);
+
+		void endPageRendering(
+			VkCommandBuffer commandBuffer
+		);
+
+		void prepareAtlasForSampling(
+			VkCommandBuffer commandBuffer
+		);
+
+		void prepareAtlasForRendering(
+			VkCommandBuffer commandBuffer
+		);
 		
 	private:
 		void createDepthAtlas();
@@ -102,6 +119,10 @@ namespace rap {
 
 		VkRenderPass renderPass = VK_NULL_HANDLE;
 		VkFramebuffer framebuffer = VK_NULL_HANDLE;
+
+		VkImageLayout atlasLayout =
+			VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+		bool isPageRendering = false;
 
 		//gpu resident page table
 		static constexpr VkFormat PAGE_TABLE_FORMAT =

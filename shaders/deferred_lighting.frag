@@ -31,6 +31,7 @@ layout(set = 1, binding = 0) uniform sampler2D albedoSampler;
 layout(set = 1, binding = 1) uniform sampler2D normalSampler;
 layout(set = 1, binding = 2) uniform sampler2D depthSampler;
 layout(set = 1, binding = 3) uniform sampler2DShadow directionalShadowSampler;
+layout(set = 1, binding = 5) uniform sampler2D vsmDepthAtlas;
 
 // Hardware-filtered directional shadows.
 float calculateDirectionalShadow(vec3 worldPos, vec3 normal, vec3 lightDir) {
@@ -60,6 +61,58 @@ float calculateDirectionalShadow(vec3 worldPos, vec3 normal, vec3 lightDir) {
       texture(directionalShadowSampler, vec3(shadowUV, lightNdc.z - bias));
 
   return 1.0 - shadowVisibility;
+}
+
+float calculateVsmShadow(vec3 worldPos, vec3 normal, vec3 lightDir) {
+  vec4 lightClip = ubo.directionalLightViewProjection * vec4(worldPos, 1.0);
+
+  if (lightClip.w <= 0.0) {
+    return 0.0;
+  }
+
+  vec3 lightNdc = lightClip.xyz / lightClip.w;
+  vec2 shadowUV = lightNdc.xy * 0.5 + 0.5;
+
+  if (lightNdc.z < 0.0 || lightNdc.z > 1.0 ||
+      any(lessThan(shadowUV, vec2(0.0))) ||
+      any(greaterThan(shadowUV, vec2(1.0)))) {
+    return 0.0;
+  }
+
+  // virtual page coordinates
+  const float VIRTUAL_PAGE_COUNT = 128.0;
+
+  vec2 virtualPage = floor(shadowUV * VIRTUAL_PAGE_COUNT);
+
+  // fetch physical pageindex
+  uint physicalPage = imageLoad(virtualPageTable, ivec2(virtualPage)).r;
+
+  if (physicalPage == 0xFFFFFFFFu) {
+    return 0.0;
+  }
+
+  // decode physical atlas coords
+  const float ATLAS_PAGE_COUNT = 32.0;
+  const float PAGE_SIZE = 128.0;
+  const float ATLAS_SIZE = 4096.0;
+
+  vec2 physicalPageCoord = vec2(physicalPage % 32u, physicalPage / 32u);
+
+  // position inside virtual page
+  vec2 localUV = fract(shadowUV * VIRTUAL_PAGE_COUNT);
+
+  // CONVERT TO PHYSICAL ATLAS uv
+  vec2 atlasUV =
+      (physicalPageCoord * PAGE_SIZE + localUV * PAGE_SIZE) / ATLAS_SIZE;
+
+  // depth compar
+  float storeDepth = texture(vsmDepthAtlas, atlasUV).r;
+
+  float nDotL = max(dot(normal, lightDir), 0.0);
+
+  float bias = max(0.0012 * (1.0 - nDotL), 0.00025);
+
+  return lightNdc.z - bias > storeDepth ? 1.0 : 0.0;
 }
 
 void main() {

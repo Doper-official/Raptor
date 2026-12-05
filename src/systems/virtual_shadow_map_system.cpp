@@ -524,6 +524,208 @@ namespace rap {
 		device.endSingleTimeCommands(commandBuffer);
 	}
 
+	void VirtualShadowMapSystem::beginPageRendering(
+		VkCommandBuffer commandBuffer,
+		uint32_t physicalPage
+	) {
+		if (isPageRendering) {
+			throw std::runtime_error(
+				"VSM page already rendering"
+			);
+		}
+
+		if (physicalPage >= PHYSICAL_PAGE_COUNT) {
+			throw std::runtime_error(
+				"VSM physical page out of range"
+			);
+		}
+
+		prepareAtlasForRendering(commandBuffer);
+
+		const uint32_t pageX = physicalPage % ATLAS_PAGE_COUNT;
+		const uint32_t pageY = physicalPage / ATLAS_PAGE_COUNT;
+
+		const VkOffset2D offset{
+			static_cast<int32_t>(pageX * PAGE_SIZE),
+			static_cast<int32_t>(pageY * PAGE_SIZE)
+		};
+
+		VkRenderPassBeginInfo beginInfo{};
+		beginInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+		beginInfo.renderPass = renderPass;
+		beginInfo.framebuffer = framebuffer;
+		beginInfo.renderArea.offset = offset;
+		beginInfo.renderArea.extent = { PAGE_SIZE, PAGE_SIZE };
+
+		vkCmdBeginRenderPass(
+			commandBuffer,
+			&beginInfo,
+			VK_SUBPASS_CONTENTS_INLINE
+		);
+
+		VkViewport viewport{};
+		viewport.x = static_cast<float>(offset.x);
+		viewport.y = static_cast<float>(offset.y);
+		viewport.width = static_cast<float>(PAGE_SIZE);
+		viewport.height = static_cast<float>(PAGE_SIZE);
+		viewport.minDepth = 0.f;
+		viewport.maxDepth = 1.f;
+
+		VkRect2D scissor{};
+		scissor.offset = offset;
+		scissor.extent = { 
+			static_cast<int32_t>(PAGE_SIZE), static_cast<int32_t>(PAGE_SIZE) };
+
+		vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
+		vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
+
+		isPageRendering = true;
+	}
+
+	void VirtualShadowMapSystem::endPageRendering(
+		VkCommandBuffer commandBuffer
+	) {
+		if (!isPageRendering) {
+			throw std::runtime_error(
+				"VSM page rendering is not active"
+			);
+		}
+
+		vkCmdEndRenderPass(commandBuffer);
+		isPageRendering = false;
+	}
+
+	void VirtualShadowMapSystem::prepareAtlasForSampling(
+		VkCommandBuffer commandBuffer
+	) {
+		if (isPageRendering) {
+			throw std::runtime_error(
+				"cannot sample VSM atlas during page rendering"
+			);
+		}
+
+		if (atlasLayout ==
+			VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL) {
+			return;
+		}
+
+		if (atlasLayout !=
+			VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL) {
+			throw std::runtime_error(
+				"unexpected VSM atlas layout"
+			);
+		}
+
+		VkImageMemoryBarrier barrier{};
+
+		barrier.sType =
+			VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+		barrier.oldLayout = atlasLayout;
+		barrier.newLayout =
+			VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+		barrier.srcQueueFamilyIndex =
+			VK_QUEUE_FAMILY_IGNORED;
+		barrier.dstQueueFamilyIndex =
+			VK_QUEUE_FAMILY_IGNORED;
+
+		barrier.image = depthAtlas->getImage();
+
+		barrier.subresourceRange.aspectMask =
+			VK_IMAGE_ASPECT_DEPTH_BIT;
+		
+		barrier.subresourceRange.baseMipLevel = 0;
+		barrier.subresourceRange.levelCount = 1;
+		barrier.subresourceRange.baseArrayLayer = 0;
+		barrier.subresourceRange.layerCount = 1;
+
+		barrier.srcAccessMask =
+			VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+		barrier.dstAccessMask =
+			VK_ACCESS_SHADER_READ_BIT;
+
+		vkCmdPipelineBarrier(
+			commandBuffer,
+			VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+			VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+			VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+			0,
+			0, nullptr,
+			0, nullptr,
+			1, &barrier
+		);
+
+		atlasLayout =
+			VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+	}
+
+	void VirtualShadowMapSystem::prepareAtlasForRendering(
+		VkCommandBuffer commandBuffer
+	) {
+		if (isPageRendering) {
+			throw std::runtime_error(
+				"Cannot transition VSM atlas during page rendering"
+			);
+		}
+
+		if (atlasLayout =
+			VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL) {
+			return;
+		}
+
+		if (atlasLayout !=
+			VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL) {
+			throw std::runtime_error(
+				"Unexpected VSM atlas layout"
+			);
+		}
+
+		VkImageMemoryBarrier barrier{};
+		barrier.sType =
+			VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+
+		barrier.oldLayout = atlasLayout;
+
+		barrier.newLayout =
+			VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+
+		barrier.srcQueueFamilyIndex =
+			VK_QUEUE_FAMILY_IGNORED;
+		barrier.dstQueueFamilyIndex =
+			VK_QUEUE_FAMILY_IGNORED;
+
+		barrier.image = depthAtlas->getImage();
+
+		barrier.subresourceRange.aspectMask =
+			VK_IMAGE_ASPECT_DEPTH_BIT;
+
+		barrier.subresourceRange.baseMipLevel = 0;
+		barrier.subresourceRange.levelCount = 1;
+		barrier.subresourceRange.baseArrayLayer = 0;
+		barrier.subresourceRange.layerCount = 1;
+
+		barrier.srcAccessMask =
+			VK_ACCESS_SHADER_READ_BIT;
+
+		barrier.dstAccessMask =
+			VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+			VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+
+		vkCmdPipelineBarrier(
+			commandBuffer,
+			VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+			VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+			VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+			0,
+			0, nullptr,
+			0, nullptr,
+			1, &barrier
+		);
+
+		atlasLayout =
+			VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+	}
+
+	//get funcs
 	uint32_t VirtualShadowMapSystem::getVirtualPageIndex(
 		uint32_t x,
 		uint32_t y
@@ -595,7 +797,6 @@ namespace rap {
 		allocatedPageCount--;
 	}
 
-	//get funcs
 	uint32_t VirtualShadowMapSystem::getPhysicalPage(
 		uint32_t virtualPageX,
 		uint32_t virtualPageY
