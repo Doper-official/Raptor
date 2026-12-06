@@ -326,6 +326,8 @@ namespace rap {
         DirectionalShadowSystem directionalShadowSystem{ device };
         VirtualShadowMapSystem virtualShadowMapSystem{ device };
 
+        virtualShadowMapSystem.allocatePage(64, 64);
+
         // Geometry pass: writes albedo, normal, and depth.
         SimpleRenderSystem simpleRenderSystem{
             device,
@@ -479,10 +481,18 @@ namespace rap {
                 uboBuffers[frameIndex]->writeToBuffer(&ubo);
 
                 // PASS 0: render the scene from the sun's point of view.
+
                 directionalShadowSystem.render(
                     frameInfo,
                     ubo.directionalLightViewProjection);
 
+                //pass 0.5 virtualShadowMap
+                virtualShadowMapSystem.render(
+                    frameInfo,
+                    ubo.directionalLightViewProjection
+                );
+
+                //upload the updated CPU page table
 				virtualShadowMapSystem.uploadPageTable(commandBuffer
 				);
 

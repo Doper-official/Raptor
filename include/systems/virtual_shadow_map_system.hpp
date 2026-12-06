@@ -112,6 +112,12 @@ namespace rap {
 		void createPageTable();
 		void initialisePageTable();
 
+		glm::mat4 calculatePageLightViewProjection(
+			uint32_t virtualPageX,
+			uint32_t virtualPageY,
+			const glm::mat4& lightViewProjection
+		) const;
+
 		uint32_t getVirtualPageIndex(
 			uint32_t x,
 			uint32_t y

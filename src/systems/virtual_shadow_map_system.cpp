@@ -575,6 +575,26 @@ namespace rap {
 			VK_SUBPASS_CONTENTS_INLINE
 		);
 
+		//clear only tihs physical page
+		//the rest of the atlas must remain untouched
+		VkClearAttachment clearAttachment{};
+		clearAttachment.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+		clearAttachment.clearValue.depthStencil = { 1.f, 0 };
+
+		VkClearRect clearRect{};
+		clearRect.rect.offset = offset;
+		clearRect.rect.extent = { PAGE_SIZE, PAGE_SIZE };
+		clearRect.baseArrayLayer = 0;
+		clearRect.layerCount = 1;
+
+		vkCmdClearAttachments(
+			commandBuffer,
+			1,
+			&clearAttachment,
+			1,
+			&clearRect
+		);
+
 		VkViewport viewport{};
 		viewport.x = static_cast<float>(offset.x);
 		viewport.y = static_cast<float>(offset.y);
@@ -801,6 +821,32 @@ namespace rap {
 		);
 	}
 
+	glm::mat4 VirtualShadowMapSystem::calculatePageLightViewProjection(
+		uint32_t virtualPageX,
+		uint32_t virtualPageY,
+		const glm::mat4& lightViewProjection
+	) const {
+		validateVirtualPage(virtualPageX, virtualPageY);
+
+		//remap this virtual page's portion of the original
+		//light projection to the entire physical page
+		glm::mat4 pageTransform{ 1.f };
+
+		const float pageCount =
+			static_cast<float>(VIRTUAL_PAGE_COUNT);
+
+		pageTransform[0][0] = pageCount;
+		pageTransform[1][1] = -pageCount;
+
+		pageTransform[3][0] =
+			pageCount - 2.f * static_cast<float>(virtualPageX) - 1.f;
+
+		pageTransform[3][1] =
+			2.f * static_cast<float>(virtualPageY) - pageCount + 1.f;
+
+		return pageTransform * lightViewProjection;
+	}
+
 	void VirtualShadowMapSystem::render(
 		FrameInfo& frameInfo,
 		const glm::mat4& lightViewProjection
@@ -808,12 +854,26 @@ namespace rap {
 		VkCommandBuffer commandBuffer = frameInfo.commandBuffer;
 
 		//render every allocated physical page
-		for (uint32_t physicalPage : pageTable) {
+		for (uint32_t virtualIndex = 0; virtualIndex < pageTable.size(); ++virtualIndex) {
+
+			const uint32_t physicalPage = pageTable[virtualIndex];
 
 			if (physicalPage == INVALID_PAGE) {
 				continue;
 			}
 
+			const uint32_t virtualPageX =
+				virtualIndex % VIRTUAL_PAGE_COUNT;
+
+			const uint32_t virtualPageY =
+				virtualIndex / VIRTUAL_PAGE_COUNT;
+
+			const glm::mat4 pageLightViewProjection =
+				calculatePageLightViewProjection(
+					virtualPageX,
+					virtualPageY,
+					lightViewProjection
+				);
 
 			//begin rendering into this atlas page
 			beginPageRendering(commandBuffer, physicalPage);
