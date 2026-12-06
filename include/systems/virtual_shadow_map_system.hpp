@@ -4,6 +4,12 @@
 #include "rap_device.hpp"
 #include "rap_image.hpp"
 #include "buffers/rap_buffer.hpp"
+#include "rap_pipeline.hpp"
+#include "rap_frame_info.hpp"
+#include "rap_model.hpp"
+
+//glm
+#include <glm/glm.hpp>
 
 //std
 #include <memory>
@@ -88,12 +94,20 @@ namespace rap {
 		void prepareAtlasForRendering(
 			VkCommandBuffer commandBuffer
 		);
+
+		void render(
+			FrameInfo& frameInfo,
+			const glm::mat4& lightViewProjection
+		);
 		
 	private:
 		void createDepthAtlas();
 		void createRenderPass();
 		void createFramebuffer();
 		void initialiseAtlas();
+
+		void createPipelineLayout();
+		void createPipeline();
 
 		void createPageTable();
 		void initialisePageTable();
@@ -144,5 +158,8 @@ namespace rap {
 		std::vector<uint32_t> freePages;
 
 		uint32_t allocatedPageCount = 0;
+
+		VkPipelineLayout pipelineLayout{ VK_NULL_HANDLE };
+		std::unique_ptr<RaptorPipeline> pipeline;
 	};
 }

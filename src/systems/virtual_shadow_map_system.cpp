@@ -6,6 +6,15 @@
 #include <algorithm>
 #include <cstdint>
 
+namespace {
+	struct ShadowPushConstants {
+		glm::mat4 lightViewProjection{ 1.f };
+		glm::mat4 modelMatrix{ 1.f };
+	};
+
+	static_assert(sizeof(ShadowPushConstants) == 128);
+}
+
 namespace rap {
 	
 	VirtualShadowMapSystem::VirtualShadowMapSystem(
@@ -28,8 +37,11 @@ namespace rap {
 		createDepthAtlas();
 		createRenderPass();
 		createFramebuffer();
-		initialiseAtlas();
 
+		createPipelineLayout();
+		createPipeline();
+
+		initialiseAtlas();
 		createPageTable();
 		initialisePageTable();
 	}
@@ -667,7 +679,7 @@ namespace rap {
 			);
 		}
 
-		if (atlasLayout =
+		if (atlasLayout ==
 			VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL) {
 			return;
 		}
@@ -723,6 +735,135 @@ namespace rap {
 
 		atlasLayout =
 			VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+	}
+
+	void VirtualShadowMapSystem::createPipelineLayout() {
+
+		VkPushConstantRange pushConstantRange{};
+		pushConstantRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
+		pushConstantRange.offset = 0;
+		pushConstantRange.size = sizeof(ShadowPushConstants);
+
+		VkPipelineLayoutCreateInfo pipelineLayoutInfo{};
+		pipelineLayoutInfo.sType =
+			VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+		
+		pipelineLayoutInfo.pushConstantRangeCount = 1;
+		pipelineLayoutInfo.pPushConstantRanges = &pushConstantRange;
+
+		if (vkCreatePipelineLayout(
+			device.device(),
+			&pipelineLayoutInfo,
+			nullptr,
+			&pipelineLayout
+		) != VK_SUCCESS) {
+			throw std::runtime_error(
+				"failed to create VSM pipeline layout"
+			);
+		}
+	}
+
+	void VirtualShadowMapSystem::createPipeline() {
+
+		RaptorPipelineConfigInfo config{};
+
+		RaptorPipeline::defaultPipelineConfigInfo(config);
+
+		config.bindingDescriptions =
+			RaptorModel::Vertex::getBindingDescriptions();
+
+		config.attributeDescriptions =
+			RaptorModel::Vertex::getAttributeDescriptions();
+
+		//shadow rendering only needs vertex posisitions
+		config.attributeDescriptions.resize(1);
+		
+		config.renderPass = renderPass;
+		config.pipelineLayout = pipelineLayout;
+
+		config.depthOnly = true;
+		config.rasterizationInfo.cullMode =
+			VK_CULL_MODE_NONE;
+
+		config.rasterizationInfo.depthBiasEnable = VK_TRUE;
+		config.rasterizationInfo.depthBiasConstantFactor = 1.25f;
+		config.rasterizationInfo.depthBiasSlopeFactor = 1.75f;
+
+		config.depthStencilInfo.depthTestEnable = VK_TRUE;
+		config.depthStencilInfo.depthWriteEnable = VK_TRUE;
+		config.depthStencilInfo.depthCompareOp = VK_COMPARE_OP_LESS;
+
+		pipeline = std::make_unique<RaptorPipeline>(
+			device,
+			"shaders/shadow_map.vert.spv",
+			"shaders/shadow_map.frag.spv",
+			config
+		);
+	}
+
+	void VirtualShadowMapSystem::render(
+		FrameInfo& frameInfo,
+		const glm::mat4& lightViewProjection
+	) {
+		VkCommandBuffer commandBuffer = frameInfo.commandBuffer;
+
+		//render every allocated physical page
+		for (uint32_t physicalPage : pageTable) {
+
+			if (physicalPage == INVALID_PAGE) {
+				continue;
+			}
+
+
+			//begin rendering into this atlas page
+			beginPageRendering(commandBuffer, physicalPage);
+
+			//bind the shadow graphics pipeline
+			pipeline->bind(commandBuffer);
+
+			//draw every object in da scene
+			for (auto& [id, object] : frameInfo.gameObjects) {
+				(void)id;
+
+				if (!object.model) {
+					continue;
+				}
+
+				ShadowPushConstants push{};
+				push.lightViewProjection = lightViewProjection;
+				push.modelMatrix = object.transform.mat4();
+
+				vkCmdPushConstants(
+					commandBuffer,
+					pipelineLayout,
+					VK_SHADER_STAGE_VERTEX_BIT,
+					0,
+					sizeof(ShadowPushConstants),
+					&push
+				);
+
+				object.model->bind(commandBuffer);
+
+				const auto& primitives = object.model->getPrimitives();
+
+				if (primitives.empty()) {
+					object.model->draw(commandBuffer);
+				}
+				else {
+					for (const auto& primitive : primitives) {
+						object.model->drawPrimitive(
+							commandBuffer,
+							primitive.firstIndex,
+							primitive.indexCount
+						);
+					}
+				}
+			}
+
+			endPageRendering(commandBuffer);
+		}
+
+		prepareAtlasForSampling(commandBuffer);
 	}
 
 	//get funcs
@@ -888,6 +1029,18 @@ namespace rap {
 			);
 
 			pageTableMemory = VK_NULL_HANDLE;
+		}
+
+		pipeline.reset();
+
+		if (pipelineLayout != VK_NULL_HANDLE) {
+			vkDestroyPipelineLayout(
+				device.device(),
+				pipelineLayout,
+				nullptr
+			);
+
+			pipelineLayout = VK_NULL_HANDLE;
 		}
 	}
 }
