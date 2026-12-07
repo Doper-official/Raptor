@@ -102,8 +102,10 @@ float calculateVsmShadow(vec3 worldPos, vec3 normal, vec3 lightDir) {
   vec2 localUV = fract(shadowUV * VIRTUAL_PAGE_COUNT);
 
   // CONVERT TO PHYSICAL ATLAS uv
-  vec2 atlasUV =
-      (physicalPageCoord * PAGE_SIZE + localUV * PAGE_SIZE) / ATLAS_SIZE;
+  vec2 atlasTexel =
+      physicalPageCoord * PAGE_SIZE + localUV * PAGE_SIZE + vec2(0.5);
+
+  vec2 atlasUV = atlasTexel / ATLAS_SIZE;
 
   // depth compar
   float storeDepth = texture(vsmDepthAtlas, atlasUV).r;

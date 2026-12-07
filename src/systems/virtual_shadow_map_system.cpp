@@ -890,7 +890,7 @@ namespace rap {
 				}
 
 				ShadowPushConstants push{};
-				push.lightViewProjection = lightViewProjection;
+				push.lightViewProjection = pageLightViewProjection;
 				push.modelMatrix = object.transform.mat4();
 
 				vkCmdPushConstants(
