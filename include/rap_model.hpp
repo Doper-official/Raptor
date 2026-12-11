@@ -102,6 +102,14 @@ namespace rap {
         VkDescriptorImageInfo getTextureDescriptorInfo(
             size_t index) const;
 
+        const glm::vec3& getBoundsMin() const {
+            return boundsMin;
+        }
+
+        const glm::vec3& getBoundsMax() const {
+            return boundsMax;
+        }
+
         void drawPrimitive(
 			VkCommandBuffer commandBuffer,
 			uint32_t firstIndex,
@@ -127,6 +135,9 @@ namespace rap {
         uint32_t indexCount = 0;
 
         bool hasIndexBuffer = false;
+
+        glm::vec3 boundsMin{ 0.f };
+        glm::vec3 boundsMax{ 0.f };
     };
 
 } // namespace rap

@@ -128,6 +128,11 @@ namespace rap {
 			uint32_t y
 		) const;
 
+		void updatePageAllocation(
+			FrameInfo& frameInfo,
+			const glm::mat4& lightViewProjection
+		);
+
 		void cleanup();
 
 		RaptorDevice& device;

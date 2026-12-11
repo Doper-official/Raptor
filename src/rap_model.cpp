@@ -844,6 +844,20 @@ namespace rap {
         primitives{ builder.primitive },
         materials{ builder.materials } {
 
+        if (builder.vertices.empty()) {
+            throw std::runtime_error(
+                "cannot calculate bounds for an empty model"
+            );
+        }
+
+        boundsMin = builder.vertices.front().position;
+        boundsMax = builder.vertices.front().position;
+
+        for (const auto& vertex : builder.vertices) {
+            boundsMin = glm::min(boundsMin, vertex.position);
+            boundsMax = glm::max(boundsMax, vertex.position);
+        }
+
         createVertexBuffer(builder.vertices);
         createIndexBuffer(builder.indices);
 

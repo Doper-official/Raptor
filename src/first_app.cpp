@@ -326,8 +326,6 @@ namespace rap {
         DirectionalShadowSystem directionalShadowSystem{ device };
         VirtualShadowMapSystem virtualShadowMapSystem{ device };
 
-        virtualShadowMapSystem.allocatePage(64, 64);
-
         // Geometry pass: writes albedo, normal, and depth.
         SimpleRenderSystem simpleRenderSystem{
             device,
@@ -491,6 +489,10 @@ namespace rap {
                     frameInfo,
                     ubo.directionalLightViewProjection
                 );
+
+                std::cout << "VSM allocated page count: "
+                    << virtualShadowMapSystem.getAllocatedPageCount()
+                    << '\n';
 
                 //upload the updated CPU page table
 				virtualShadowMapSystem.uploadPageTable(commandBuffer

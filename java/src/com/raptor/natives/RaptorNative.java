@@ -8,7 +8,7 @@ public final class RaptorNative implements AutoCloseable {
     private final NativeBindings bindings;
     private final MemorySegment handle;
 
-    private static final String expectedVersion = "0.0.6";
+    private static final String expectedVersion = "0.0.8";
     private boolean closed = false;
 
     private RaptorNative(Path dllPath) {
