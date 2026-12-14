@@ -303,13 +303,15 @@ namespace rap {
             VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
             VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
         dependencies[1].dstStageMask =
-            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
         dependencies[1].srcAccessMask =
             VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
             VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
         dependencies[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-        dependencies[1].dependencyFlags =
-            VK_DEPENDENCY_BY_REGION_BIT;
+        // Compute receiver marking samples the completed depth image.
+        // Keep this dependency global rather than framebuffer-region-only.
+        dependencies[1].dependencyFlags = 0;
 
         VkRenderPassCreateInfo renderPassInfo{};
         renderPassInfo.sType =
