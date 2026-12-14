@@ -370,6 +370,7 @@ add_library(raptor SHARED
     src/systems/skybox_system.cpp
     src/systems/panorama_to_cubemap_system.cpp
     src/systems/virtual_shadow_map_system.cpp
+    src/systems/vsm_page_marking_system.cpp
 
     # Geometry buffers
 
