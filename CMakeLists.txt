@@ -192,15 +192,6 @@ FetchContent_Declare(
     GIT_SHALLOW TRUE
 )
 
-# TinyOBJLoader
-
-FetchContent_Declare(
-    tinyobjloader
-    GIT_REPOSITORY https://github.com/tinyobjloader/tinyobjloader.git
-    GIT_TAG release
-    GIT_SHALLOW TRUE
-)
-
 # TinyGLTF
 
 set(TINYGLTF_HEADER_ONLY ON CACHE BOOL "" FORCE)
@@ -219,7 +210,6 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(
     glfw
     glm
-    tinyobjloader
     tinygltf
 )
 
@@ -397,7 +387,6 @@ target_link_libraries(raptor
         glfw
         glm::glm
         Vulkan::Vulkan
-        tinyobjloader
         tinygltf
 )
 
