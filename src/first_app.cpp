@@ -189,7 +189,7 @@ namespace rap {
         }
 
         case SkyboxType::CUBE_COMBINED: {
-            
+
             cubemap = RaptorCubeMapLoader::loadHorizontalCross(
                 device,
                 "textures/skybox/epic.png"
@@ -269,7 +269,7 @@ namespace rap {
         };
 
         cubemapWriter.writeImage(0, &cubemapInfo);
-        
+
         if (!cubemapWriter.build(cubemapDescriptorSet)) {
             throw std::runtime_error(
                 "failed to create cubemap descriptor set"
@@ -283,7 +283,7 @@ namespace rap {
 
     void RaptorFirstApp::run() {
 
-        
+
 
         std::cout << "running raptor version: " << VERSION << std::endl;
 
@@ -487,7 +487,7 @@ namespace rap {
                     ubo.directionalLightViewProjection);
 
                 // PASS 1: render camera-visible geometry first.
-                // The VSM receiver-marking compute pass needs this frame's depth.
+            // The VSM receiver-marking compute pass needs this frame's depth.
                 rapRenderer.beginGeometryPass(commandBuffer);
                 simpleRenderSystem.renderGameObjects(frameInfo);
                 rapRenderer.endGeometryPass(commandBuffer);
