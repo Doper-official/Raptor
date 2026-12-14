@@ -30,6 +30,10 @@ namespace rap {
 			return depthImage.getImageView();
 		}
 
+		VkSampler getDepthSampler() const {
+			return depthImage.getSampler();
+		}
+
 		VkExtent2D getExtent() const {
 			return extent;
 		}
