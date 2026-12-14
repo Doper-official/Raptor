@@ -7,6 +7,7 @@
 #include "systems/point_light_system.hpp"
 #include "systems/deferred_lighting_system.hpp"
 #include "systems/virtual_shadow_map_system.hpp"
+#include "systems/vsm_page_marking_system.hpp"
 #include "systems/directional_shadow_system.hpp"
 #include "systems/skybox_system.hpp"
 #include "rap_window.hpp"
@@ -325,6 +326,7 @@ namespace rap {
         // never write/read the same shadow image at the same time.
         DirectionalShadowSystem directionalShadowSystem{ device };
         VirtualShadowMapSystem virtualShadowMapSystem{ device };
+        VsmPageMarkingSystem vsmPageMarkingSystem{ device };
 
         // Geometry pass: writes albedo, normal, and depth.
         SimpleRenderSystem simpleRenderSystem{
@@ -484,7 +486,24 @@ namespace rap {
                     frameInfo,
                     ubo.directionalLightViewProjection);
 
-                //pass 0.5 virtualShadowMap
+                // PASS 1: render camera-visible geometry first.
+                // The VSM receiver-marking compute pass needs this frame's depth.
+                rapRenderer.beginGeometryPass(commandBuffer);
+                simpleRenderSystem.renderGameObjects(frameInfo);
+                rapRenderer.endGeometryPass(commandBuffer);
+
+                // PASS 1.5: mark virtual shadow pages touched by visible receivers.
+                vsmPageMarkingSystem.mark(
+                    commandBuffer,
+                    rapRenderer.getCurrentGeometryBuffer().getDepthImageView(),
+                    rapRenderer.getCurrentGeometryBuffer().getDepthSampler(),
+                    rapRenderer.getCurrentGeometryBuffer().getExtent(),
+                    glm::inverse(ubo.projection * ubo.view),
+                    ubo.directionalLightViewProjection,
+                    static_cast<uint32_t>(frameIndex)
+                );
+
+                // PASS 2: current CPU allocator still runs as a reference path.
                 virtualShadowMapSystem.render(
                     frameInfo,
                     ubo.directionalLightViewProjection
@@ -494,9 +513,7 @@ namespace rap {
                     << virtualShadowMapSystem.getAllocatedPageCount()
                     << '\n';
 
-                //upload the updated CPU page table
-				virtualShadowMapSystem.uploadPageTable(commandBuffer
-				);
+                virtualShadowMapSystem.uploadPageTable(commandBuffer);
 
                 // Update this frame's G-buffer + shadow-map descriptors.
                 deferredLightingSystem.updateDescriptorSet(
@@ -515,15 +532,7 @@ namespace rap {
                     .getDepthImageView()
                 );
 
-                // PASS 1:
-                // Render scene geometry into the G-buffer.
-                rapRenderer.beginGeometryPass(commandBuffer);
-
-                simpleRenderSystem.renderGameObjects(frameInfo);
-
-                rapRenderer.endGeometryPass(commandBuffer);
-
-                // PASS 2:
+                // PASS 3:
                 // Draw the procedural sky first, then shade only pixels that
                 // contain geometry in the G-buffer.
                 rapRenderer.beginSwapChainRenderPass(commandBuffer);
