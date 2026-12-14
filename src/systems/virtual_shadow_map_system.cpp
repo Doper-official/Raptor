@@ -881,6 +881,23 @@ namespace rap {
 			const glm::vec3& boundsMin = object.model->getBoundsMin();
 			const glm::vec3& boundsMax = object.model->getBoundsMax();
 
+			std::cout
+				<< "Local bounds: min("
+				<< boundsMin.x << ", "
+				<< boundsMin.y << ", "
+				<< boundsMin.z << ") max("
+				<< boundsMax.x << ", "
+				<< boundsMax.y << ", "
+				<< boundsMax.z << ")\n";
+
+			const glm::mat4 modelMatrix = object.transform.mat4();
+
+			std::cout
+				<< "Object position: "
+				<< modelMatrix[3].x << ", "
+				<< modelMatrix[3].y << ", "
+				<< modelMatrix[3].z << '\n';
+
 			const glm::mat4 lightMatrix =
 				lightViewProjection * object.transform.mat4();
 
@@ -912,6 +929,13 @@ namespace rap {
 
 				minZ = std::min(minZ, ndc.z);
 				maxZ = std::max(maxZ, ndc.z);
+
+				std::cout
+					<< "Projected NDC bounds: min("
+					<< minNdc.x << ", " << minNdc.y
+					<< ") max("
+					<< maxNdc.x << ", " << maxNdc.y
+					<< ")\n";
 			}
 
 			if (!validBounds) {
@@ -984,6 +1008,18 @@ namespace rap {
 				)
 				);
 
+			const uint32_t objectPageCount =
+				(maxPageX - minPageX + 1) *
+				(maxPageY - minPageY + 1);
+
+			std::cout
+				<< "Object VSM coverage: "
+				<< objectPageCount
+				<< " pages ("
+				<< minPageX << ", " << minPageY
+				<< ") -> ("
+				<< maxPageX << ", " << maxPageY
+				<< ")\n";
 
 			//request every page touched by this projected rectangle
 			for (uint32_t y = minPageY;y <= maxPageY; ++y) {

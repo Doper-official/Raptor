@@ -301,7 +301,7 @@ namespace rap {
             vkEnumerateInstanceVersion(&loaderVersion);
 
         if (loaderVersionResult != VK_SUCCESS ||
-            loaderVersion < VK_API_VERSION_1_3) {
+            loaderVersion < RAPTOR_VULKAN_API) {
             throw std::runtime_error(
                 "Raptor requires a Vulkan 1.3-capable loader!");
         }
