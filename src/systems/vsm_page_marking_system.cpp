@@ -82,23 +82,24 @@ namespace rap {
             .build();
 
         for (uint32_t i = 0; i < RaptorSwapChain::MAX_FRAMES_IN_FLIGHT; ++i) {
+            if (!descriptorPool->allocateDescriptor(
+                descriptorSetLayout->getDescriptorSetLayout(),
+                descriptorSets[i])) {
+                throw std::runtime_error("Failed to allocate VSM page-marking descriptor set");
+            }
+
             const VkDescriptorBufferInfo bufferInfo =
                 requestBuffers[i]->descriptorInfo();
 
-            RaptorDescriptorWriter writer{
-                *descriptorSetLayout,
-                *descriptorPool
-            };
+            VkWriteDescriptorSet bufferWrite{};
+            bufferWrite.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            bufferWrite.dstSet = descriptorSets[i];
+            bufferWrite.dstBinding = 1;
+            bufferWrite.descriptorCount = 1;
+            bufferWrite.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            bufferWrite.pBufferInfo = &bufferInfo;
 
-            // The depth image view/sampler are frame-dependent and are
-            // written immediately before dispatch in mark().
-            VkDescriptorImageInfo emptyImageInfo{};
-            writer.writeImage(0, &emptyImageInfo);
-            writer.writeBuffer(1, const_cast<VkDescriptorBufferInfo*>(&bufferInfo));
-
-            if (!writer.build(descriptorSets[i])) {
-                throw std::runtime_error("Failed to allocate VSM page-marking descriptor set");
-            }
+            vkUpdateDescriptorSets(device.device(), 1, &bufferWrite, 0, nullptr);
         }
     }
 
