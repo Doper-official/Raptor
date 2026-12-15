@@ -1,290 +1,430 @@
 #include "systems/vsm_page_marking_system.hpp"
 
+//std
 #include <fstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 namespace rap {
-    namespace {
-        std::vector<char> readSpirv(const std::string& path) {
-            std::ifstream file(path, std::ios::ate | std::ios::binary);
-            if (!file.is_open()) {
-                throw std::runtime_error("Failed to open compute shader: " + path);
-            }
+	namespace {
+		std::vector<char> readSpirv(const std::string& path) {
+			std::ifstream file(path, std::ios::ate | std::ios::binary);
 
-            const auto size = static_cast<size_t>(file.tellg());
-            if (size == 0 || size % sizeof(uint32_t) != 0) {
-                throw std::runtime_error("Invalid SPIR-V file: " + path);
-            }
+			if (!file.is_open()) {
+				throw std::runtime_error(
+					"Failed to open compute shader: " + path
+				);
+			}
 
-            std::vector<char> code(size);
-            file.seekg(0);
-            file.read(code.data(), static_cast<std::streamsize>(size));
-            if (!file) {
-                throw std::runtime_error("Failed to read compute shader: " + path);
-            }
-            return code;
-        }
-    }
+			const auto size = static_cast<size_t>(file.tellg());
 
-    VsmPageMarkingSystem::VsmPageMarkingSystem(RaptorDevice& device)
-        : device{device} {
-        createBuffers();
-        createDescriptors();
-        createPipeline();
-    }
+			if (size == 0 || size % sizeof(uint32_t) != 0) {
+				throw std::runtime_error(
+					"Invalid SPIR-V file: " + path
+				);
+			}
 
-    VsmPageMarkingSystem::~VsmPageMarkingSystem() {
-        if (pipeline != VK_NULL_HANDLE) {
-            vkDestroyPipeline(device.device(), pipeline, nullptr);
-        }
-        if (pipelineLayout != VK_NULL_HANDLE) {
-            vkDestroyPipelineLayout(device.device(), pipelineLayout, nullptr);
-        }
-    }
+			std::vector<char> code(size);
 
-    void VsmPageMarkingSystem::createBuffers() {
-        constexpr VkDeviceSize bytes =
-            sizeof(uint32_t) * VIRTUAL_PAGE_TOTAL;
+			file.seekg(0);
+			file.read(
+				code.data(),
+				static_cast<std::streamsize>(size)
+			);
 
-        for (auto& buffer : requestBuffers) {
-            buffer = std::make_unique<RapBuffer>(
-                device,
-                bytes,
-                1,
-                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
-                    VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-        }
-    }
+			if (!file) {
+				throw std::runtime_error(
+					"failed to read SPIR-V file: " + path
+				);
+			}
 
-    void VsmPageMarkingSystem::createDescriptors() {
-        descriptorSetLayout = RaptorDescriptorSetLayout::Builder{device}
-            .addBinding(
-                0,
-                VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                VK_SHADER_STAGE_COMPUTE_BIT)
-            .addBinding(
-                1,
-                VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                VK_SHADER_STAGE_COMPUTE_BIT)
-            .build();
+			return code;
+		}
+	}
 
-        descriptorPool = RaptorDescriptorPool::Builder{device}
-            .addPoolSize(
-                VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                RaptorSwapChain::MAX_FRAMES_IN_FLIGHT)
-            .addPoolSize(
-                VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                RaptorSwapChain::MAX_FRAMES_IN_FLIGHT)
-            .setMaxSets(RaptorSwapChain::MAX_FRAMES_IN_FLIGHT)
-            .build();
+	VsmPageMarkingSystem::VsmPageMarkingSystem(
+		RaptorDevice& device
+	) : device{ device } {
+		createBuffers();
+		createDescriptors();
+		createPipeline();
+	}
 
-        for (uint32_t i = 0; i < RaptorSwapChain::MAX_FRAMES_IN_FLIGHT; ++i) {
-            if (!descriptorPool->allocateDescriptor(
-                descriptorSetLayout->getDescriptorSetLayout(),
-                descriptorSets[i])) {
-                throw std::runtime_error("Failed to allocate VSM page-marking descriptor set");
-            }
+	VsmPageMarkingSystem::~VsmPageMarkingSystem() {
 
-            const VkDescriptorBufferInfo bufferInfo =
-                requestBuffers[i]->descriptorInfo();
+		if (pipeline != VK_NULL_HANDLE) {
+			vkDestroyPipeline(
+				device.device(),
+				pipeline,
+				nullptr
+			);
+		}
 
-            VkWriteDescriptorSet bufferWrite{};
-            bufferWrite.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-            bufferWrite.dstSet = descriptorSets[i];
-            bufferWrite.dstBinding = 1;
-            bufferWrite.descriptorCount = 1;
-            bufferWrite.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-            bufferWrite.pBufferInfo = &bufferInfo;
+		if (pipelineLayout != VK_NULL_HANDLE) {
+			vkDestroyPipelineLayout(
+				device.device(),
+				pipelineLayout,
+				nullptr
+			);
+		}
+	}
 
-            vkUpdateDescriptorSets(device.device(), 1, &bufferWrite, 0, nullptr);
-        }
-    }
+	void VsmPageMarkingSystem::createBuffers() {
+		constexpr VkDeviceSize bytes =
+			sizeof(uint32_t) * VIRTUAL_PAGE_TOTAL;
 
-    void VsmPageMarkingSystem::createPipeline() {
-        VkPushConstantRange pushRange{};
-        pushRange.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
-        pushRange.offset = 0;
-        pushRange.size = sizeof(PushConstants);
+		for (uint32_t i = 0;
+			i < RaptorSwapChain::MAX_FRAMES_IN_FLIGHT;
+			++i) {
 
-        VkPipelineLayoutCreateInfo layoutInfo{};
-        layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-        layoutInfo.setLayoutCount = 1;
-        const VkDescriptorSetLayout setLayout =
-            descriptorSetLayout->getDescriptorSetLayout();
-        layoutInfo.pSetLayouts = &setLayout;
-        layoutInfo.pushConstantRangeCount = 1;
-        layoutInfo.pPushConstantRanges = &pushRange;
+			//GPU request buffer
+			requestBuffers[i] = std::make_unique<RapBuffer>(
+				device,
+				bytes,
+				1,
+				VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+				VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+				VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+				VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT
+			);
 
-        if (vkCreatePipelineLayout(
-            device.device(), &layoutInfo, nullptr, &pipelineLayout) != VK_SUCCESS) {
-            throw std::runtime_error("Failed to create VSM page-marking pipeline layout");
-        }
+			//CPU-readable staging buffer
+			readBackBuffers[i] = std::make_unique<RapBuffer>(
+				device,
+				bytes,
+				1,
+				VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+				VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+				VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+			);
 
-        const auto code = readSpirv("shaders/vsm_page_marking.comp.spv");
+			if (readBackBuffers[i]->map() != VK_SUCCESS) {
+				throw std::runtime_error(
+					"failed to map vsm request Readback buffer"
+				);
+			}
+		}
+	}
 
-        VkShaderModuleCreateInfo moduleInfo{};
-        moduleInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-        moduleInfo.codeSize = code.size();
-        moduleInfo.pCode = reinterpret_cast<const uint32_t*>(code.data());
+	void VsmPageMarkingSystem::createDescriptors() {
+		descriptorSetLayout =
+			RaptorDescriptorSetLayout::Builder{ device }
+			.addBinding(
+				0,
+				VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+				VK_SHADER_STAGE_COMPUTE_BIT
+			)
+			.addBinding(
+				1,
+				VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+				VK_SHADER_STAGE_COMPUTE_BIT
+			)
+			.build();
 
-        VkShaderModule shaderModule = VK_NULL_HANDLE;
-        if (vkCreateShaderModule(
-            device.device(), &moduleInfo, nullptr, &shaderModule) != VK_SUCCESS) {
-            throw std::runtime_error("Failed to create VSM page-marking shader module");
-        }
+		descriptorPool =
+			RaptorDescriptorPool::Builder{ device }
+			.addPoolSize(
+				VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+				RaptorSwapChain::MAX_FRAMES_IN_FLIGHT
+			)
+			.addPoolSize(
+				VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+				RaptorSwapChain::MAX_FRAMES_IN_FLIGHT
+			)
+			.setMaxSets(
+				RaptorSwapChain::MAX_FRAMES_IN_FLIGHT
+			)
+			.build();
 
-        VkPipelineShaderStageCreateInfo stage{};
-        stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-        stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-        stage.module = shaderModule;
-        stage.pName = "main";
+		for (uint32_t i = 0;
+			i < RaptorSwapChain::MAX_FRAMES_IN_FLIGHT;
+			++i) {
 
-        VkComputePipelineCreateInfo pipelineInfo{};
-        pipelineInfo.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
-        pipelineInfo.stage = stage;
-        pipelineInfo.layout = pipelineLayout;
+			if (!descriptorPool->allocateDescriptor(
+				descriptorSetLayout->getDescriptorSetLayout(),
+				descriptorSets[i])) {
 
-        const VkResult result = vkCreateComputePipelines(
-            device.device(),
-            VK_NULL_HANDLE,
-            1,
-            &pipelineInfo,
-            nullptr,
-            &pipeline);
+				throw std::runtime_error(
+					"fialed to allocated VSM page-marking descriptor set"
+				);
+			}
 
-        vkDestroyShaderModule(device.device(), shaderModule, nullptr);
+			const VkDescriptorBufferInfo bufferInfo =
+				requestBuffers[i]->descriptorInfo();
 
-        if (result != VK_SUCCESS) {
-            throw std::runtime_error("Failed to create VSM page-marking compute pipeline");
-        }
-    }
+			VkWriteDescriptorSet bufferWrite{};
 
-    void VsmPageMarkingSystem::mark(
-        VkCommandBuffer commandBuffer,
-        VkImageView depthImageView,
-        VkSampler depthSampler,
-        VkExtent2D depthExtent,
-        const glm::mat4& inverseViewProjection,
-        const glm::mat4& lightViewProjection,
-        uint32_t frameIndex) {
+			bufferWrite.sType =
+				VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
 
-        if (frameIndex >= RaptorSwapChain::MAX_FRAMES_IN_FLIGHT) {
-            throw std::runtime_error("VSM page-marking frame index out of range");
-        }
-        if (depthImageView == VK_NULL_HANDLE ||
-            depthSampler == VK_NULL_HANDLE ||
-            depthExtent.width == 0 ||
-            depthExtent.height == 0) {
-            throw std::runtime_error("Invalid G-buffer depth input for VSM page marking");
-        }
+			bufferWrite.dstSet = descriptorSets[i];
+			bufferWrite.dstBinding = 1;
+			bufferWrite.descriptorCount = 1;
 
-        VkDescriptorImageInfo imageInfo{};
-        imageInfo.sampler = depthSampler;
-        imageInfo.imageView = depthImageView;
-        imageInfo.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+			bufferWrite.descriptorType =
+				VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
 
-        VkWriteDescriptorSet imageWrite{};
-        imageWrite.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        imageWrite.dstSet = descriptorSets[frameIndex];
-        imageWrite.dstBinding = 0;
-        imageWrite.descriptorCount = 1;
-        imageWrite.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        imageWrite.pImageInfo = &imageInfo;
-        vkUpdateDescriptorSets(device.device(), 1, &imageWrite, 0, nullptr);
+			bufferWrite.pBufferInfo = &bufferInfo;
 
-        const VkDeviceSize bufferSize =
-            sizeof(uint32_t) * VIRTUAL_PAGE_TOTAL;
+			vkUpdateDescriptorSets(
+				device.device(),
+				1,
+				&bufferWrite,
+				0,
+				nullptr
+			);
+		}
+	}
 
-        vkCmdFillBuffer(
-            commandBuffer,
-            requestBuffers[frameIndex]->getBuffer(),
-            0,
-            bufferSize,
-            0u);
+	void VsmPageMarkingSystem::createPipeline() {
+		VkPushConstantRange pushRange{};
 
-        VkBufferMemoryBarrier clearToCompute{};
-        clearToCompute.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
-        clearToCompute.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-        clearToCompute.dstAccessMask = VK_ACCESS_SHADER_READ_BIT |
-            VK_ACCESS_SHADER_WRITE_BIT;
-        clearToCompute.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        clearToCompute.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        clearToCompute.buffer = requestBuffers[frameIndex]->getBuffer();
-        clearToCompute.offset = 0;
-        clearToCompute.size = bufferSize;
+		pushRange.stageFlags =
+			VK_SHADER_STAGE_COMPUTE_BIT;
 
-        vkCmdPipelineBarrier(
-            commandBuffer,
-            VK_PIPELINE_STAGE_TRANSFER_BIT,
-            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-            0,
-            0, nullptr,
-            1, &clearToCompute,
-            0, nullptr);
+		pushRange.offset = 0;
+		pushRange.size = sizeof(PushConstants);
 
-        // Geometry pass dependency makes depth writes visible to shader reads.
-        PushConstants constants{};
-        constants.inverseViewProjection = inverseViewProjection;
-        constants.lightViewProjection = lightViewProjection;
+		VkPipelineLayoutCreateInfo layoutInfo{};
 
-        vkCmdBindPipeline(
-            commandBuffer,
-            VK_PIPELINE_BIND_POINT_COMPUTE,
-            pipeline);
+		layoutInfo.sType =
+			VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
 
-        vkCmdBindDescriptorSets(
-            commandBuffer,
-            VK_PIPELINE_BIND_POINT_COMPUTE,
-            pipelineLayout,
-            0,
-            1,
-            &descriptorSets[frameIndex],
-            0,
-            nullptr);
+		layoutInfo.setLayoutCount = 1;
 
-        vkCmdPushConstants(
-            commandBuffer,
-            pipelineLayout,
-            VK_SHADER_STAGE_COMPUTE_BIT,
-            0,
-            sizeof(PushConstants),
-            &constants);
+		const VkDescriptorSetLayout setLayout =
+			descriptorSetLayout->getDescriptorSetLayout();
 
-        constexpr uint32_t GROUP_SIZE = 8;
-        vkCmdDispatch(
-            commandBuffer,
-            (depthExtent.width + GROUP_SIZE - 1) / GROUP_SIZE,
-            (depthExtent.height + GROUP_SIZE - 1) / GROUP_SIZE,
-            1);
+		layoutInfo.pSetLayouts = &setLayout;
+		layoutInfo.pushConstantRangeCount = 1;
+		layoutInfo.pPushConstantRanges = &pushRange;
 
-        VkBufferMemoryBarrier computeToNext{};
-        computeToNext.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
-        computeToNext.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-        computeToNext.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-        computeToNext.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        computeToNext.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        computeToNext.buffer = requestBuffers[frameIndex]->getBuffer();
-        computeToNext.offset = 0;
-        computeToNext.size = bufferSize;
+		if (vkCreatePipelineLayout(
+			device.device(),
+			&layoutInfo,
+			nullptr,
+			&pipelineLayout
+		) != VK_SUCCESS) {
+			throw std::runtime_error(
+				"failed to create vsm page-marking pipeline layout"
+			);
+		}
 
-        vkCmdPipelineBarrier(
-            commandBuffer,
-            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-            0,
-            0, nullptr,
-            1, &computeToNext,
-            0, nullptr);
-    }
+		const auto code =
+			readSpirv("shaders/vsm_page_marking.comp.spv");
 
-    VkBuffer VsmPageMarkingSystem::getRequestBuffer(uint32_t frameIndex) const {
-        if (frameIndex >= RaptorSwapChain::MAX_FRAMES_IN_FLIGHT) {
-            throw std::runtime_error("VSM page-marking frame index out of range");
-        }
-        return requestBuffers[frameIndex]->getBuffer();
-    }
+		VkShaderModuleCreateInfo moduleInfo{};
 
-} // namespace rap
+		moduleInfo.sType =
+			VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+
+		moduleInfo.codeSize = code.size();
+
+		moduleInfo.pCode =
+			reinterpret_cast<const uint32_t*>(code.data());
+
+		VkShaderModule shaderModule = VK_NULL_HANDLE;
+
+		if (vkCreateShaderModule(
+			device.device(),
+			&moduleInfo,
+			nullptr,
+			&shaderModule
+		) != VK_SUCCESS) {
+			throw std::runtime_error(
+				"failed to create VSM page-marking shader module"
+			);
+		}
+
+		VkPipelineShaderStageCreateInfo stage{};
+
+		stage.sType =
+			VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+
+		stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+
+		stage.module = shaderModule;
+
+		stage.pName = "main";
+
+		VkComputePipelineCreateInfo pipelineInfo{};
+
+		pipelineInfo.sType =
+			VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+
+		pipelineInfo.stage = stage;
+
+		pipelineInfo.layout = pipelineLayout;
+
+		const VkResult result =
+			vkCreateComputePipelines(
+				device.device(),
+				VK_NULL_HANDLE,
+				1,
+				&pipelineInfo,
+				nullptr,
+				&pipeline
+			);
+
+		vkDestroyShaderModule(
+			device.device(),
+			shaderModule,
+			nullptr
+		);
+
+		if (result != VK_SUCCESS) {
+			throw std::runtime_error(
+				"failed to create VSM page-marking compute pipeline"
+			);
+		}
+	}
+
+	void VsmPageMarkingSystem::mark(
+		VkCommandBuffer commandBuffer,
+		VkImageView depthImageView,
+		VkSampler depthSampler,
+		VkExtent2D depthExtent,
+		const glm::mat4& inverseViewProjection,
+		const glm::mat4& lightViewProjection,
+		uint32_t frameIndex
+	) {
+		if (frameIndex >= RaptorSwapChain::MAX_FRAMES_IN_FLIGHT) {
+			throw std::runtime_error(
+				"VSM page-marking frameIndex out of range"
+			);
+		}
+
+		if (depthImageView == VK_NULL_HANDLE ||
+			depthSampler == VK_NULL_HANDLE ||
+			depthExtent.width == 0 ||
+			depthExtent.height == 0) {
+
+			throw std::runtime_error(
+				"Invalid G-buffer depth input for vsm page marking"
+			);
+		}
+
+		VkDescriptorImageInfo imageInfo{};
+
+		imageInfo.sampler = depthSampler;
+		imageInfo.imageView = depthImageView;
+
+		imageInfo.imageLayout =
+			VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+
+		VkWriteDescriptorSet imageWrite{};
+
+		imageWrite.sType =
+			VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+
+		imageWrite.dstSet = descriptorSets[frameIndex];
+		imageWrite.dstBinding = 0;
+		imageWrite.descriptorCount = 1;
+
+		imageWrite.descriptorType =
+			VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+
+		imageWrite.pImageInfo = &imageInfo;
+
+		vkUpdateDescriptorSets(
+			device.device(),
+			1,
+			&imageWrite,
+			0,
+			nullptr
+		);
+
+		const VkDeviceSize bufferSize =
+			sizeof(uint32_t) * VIRTUAL_PAGE_TOTAL;
+
+		VkBuffer requestBuffer =
+			requestBuffers[frameIndex]->getBuffer();
+
+		//clear GPU request buffer
+		vkCmdFillBuffer(
+			commandBuffer,
+			requestBuffer,
+			0,
+			bufferSize,
+			0u
+		);
+
+		VkBufferMemoryBarrier clearToCompute{};
+
+		clearToCompute.sType =
+			VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+
+		clearToCompute.srcAccessMask =
+			VK_ACCESS_TRANSFER_WRITE_BIT;
+
+		clearToCompute.dstAccessMask =
+			VK_ACCESS_SHADER_READ_BIT |
+			VK_ACCESS_SHADER_WRITE_BIT;
+
+		clearToCompute.srcQueueFamilyIndex =
+			VK_QUEUE_FAMILY_IGNORED;
+
+		clearToCompute.dstQueueFamilyIndex =
+			VK_QUEUE_FAMILY_IGNORED;
+
+
+		clearToCompute.buffer = requestBuffer;
+		clearToCompute.offset = 0;
+		clearToCompute.size = bufferSize;
+
+		vkCmdPipelineBarrier(
+			commandBuffer,
+			VK_PIPELINE_STAGE_TRANSFER_BIT,
+			VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+			0,
+			0, nullptr,
+			1, &clearToCompute,
+			0, nullptr
+		);
+
+		PushConstants constants{};
+
+		constants.inverseViewProjection =
+			inverseViewProjection;
+
+		constants.lightViewProjection =
+			lightViewProjection;
+
+		vkCmdBindPipeline(
+			commandBuffer,
+			VK_PIPELINE_BIND_POINT_COMPUTE,
+			pipeline
+		);
+
+		vkCmdBindDescriptorSets(
+			commandBuffer,
+			VK_PIPELINE_BIND_POINT_COMPUTE,
+			pipelineLayout,
+			0,
+			1,
+			&descriptorSets[frameIndex],
+			0,
+			nullptr
+		);
+
+		vkCmdPushConstants(
+			commandBuffer,
+			pipelineLayout,
+			VK_SHADER_STAGE_COMPUTE_BIT,
+			0,
+			sizeof(PushConstants),
+			&constants
+		);
+
+		constexpr uint32_t GROUP_SIZE = 8;
+
+		vkCmdDispatch(
+			commandBuffer,
+			(depthExtent.width + GROUP_SIZE - 1) / GROUP_SIZE,
+			(depthExtent.height + GROUP_SIZE - 1) / GROUP_SIZE,
+			1
+		);
+
+	}
+}

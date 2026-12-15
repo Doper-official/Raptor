@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <limits>
 #include <cstring>
+#include <iostream>
 
 namespace {
 	struct ShadowPushConstants {
@@ -26,7 +27,7 @@ namespace {
 		rap::FrameInfo& frameInfo,
 		const glm::mat4& lightViewProjection
 	) {
-		uint64_t hash = 1469598103934665603ull;
+		uint64_t hash = 14695981039346656037ull;
 
 		auto combine = [&hash](uint64_t value) {
 			hash ^= value;
@@ -908,6 +909,8 @@ namespace rap {
 		//mark every virtual page touched by a scene object's projected AABB
 		std::vector<uint8_t> requested(VIRTUAL_PAGE_TABLE_SIZE, 0);
 
+		std::cout << "\n--- VSM Object Page Requests ---\n";
+
 		for (auto& [id, object] : frameInfo.gameObjects) {
 			(void)id;
 
@@ -925,6 +928,17 @@ namespace rap {
 
 			const glm::vec3& boundsMin = object.model->getBoundsMin();
 			const glm::vec3& boundsMax = object.model->getBoundsMax();
+
+			std::cout
+				<< "Bounds min: ("
+				<< boundsMin.x << ", "
+				<< boundsMin.y << ", "
+				<< boundsMin.z << ")"
+				<< " | max: ("
+				<< boundsMax.x << ", "
+				<< boundsMax.y << ", "
+				<< boundsMax.z << ")"
+				<< '\n';
 
 			const glm::mat4 modelMatrix = object.transform.mat4();
 			const glm::mat4 lightMatrix =
@@ -955,6 +969,15 @@ namespace rap {
 
 				minNdc = glm::min(minNdc, glm::vec2{ ndc.x, ndc.y });
 				maxNdc = glm::max(maxNdc, glm::vec2{ ndc.x, ndc.y });
+
+				std::cout
+					<< "NDC min: ("
+					<< minNdc.x << ", "
+					<< minNdc.y << ")"
+					<< " | max: ("
+					<< maxNdc.x << ", "
+					<< maxNdc.y << ")"
+					<< '\n';
 
 				minZ = std::min(minZ, ndc.z);
 				maxZ = std::max(maxZ, ndc.z);
@@ -1034,6 +1057,16 @@ namespace rap {
 				(maxPageX - minPageX + 1) *
 				(maxPageY - minPageY + 1);
 
+			std::cout
+				<< "Object ID: " << id
+				<< " | Model: " << object.model.get()
+				<< " | Position: "
+				<< object.transform.translation.x << ", "
+				<< object.transform.translation.y << ", "
+				<< object.transform.translation.z
+				<< " | Projected pages: " << objectPageCount
+				<< '\n';
+
 			//request every page touched by this projected rectangle
 			for (uint32_t y = minPageY;y <= maxPageY; ++y) {
 				for (uint32_t x = minPageX; x <= maxPageX; ++x) {
@@ -1082,6 +1115,17 @@ namespace rap {
 				return distanceA < distanceB;
 			}
 		);
+
+		std::cout
+			<< "VSM requested virtual pages: "
+			<< requestedIndicies.size()
+			<< " / " << VIRTUAL_PAGE_TABLE_SIZE
+			<< '\n';
+
+		std::cout
+			<< "VSM physical capacity: "
+			<< PHYSICAL_PAGE_COUNT
+			<< '\n';
 		if (requestedIndicies.size() > PHYSICAL_PAGE_COUNT) {
 			requestedIndicies.resize(PHYSICAL_PAGE_COUNT);
 		}
@@ -1124,7 +1168,6 @@ namespace rap {
 		FrameInfo& frameInfo,
 		const glm::mat4& lightViewProjection
 	) {
-
 		updatePageAllocation(frameInfo, lightViewProjection);
 
 		const uint64_t currentSignature =
@@ -1144,6 +1187,11 @@ namespace rap {
 			}
 		}
 
+		cachedSceneSignature = currentSignature;
+		hasCachedSceneSignature = true;
+
+		uint32_t renderedPageCount = 0;
+
 		VkCommandBuffer commandBuffer = frameInfo.commandBuffer;
 
 		//render every allocated physical page
@@ -1151,7 +1199,7 @@ namespace rap {
 
 			const uint32_t physicalPage = pageTable[virtualIndex];
 
-			if (physicalPage == INVALID_PAGE) {
+			if (physicalPage == INVALID_PAGE || !dirtyPages[virtualIndex]) {
 				continue;
 			}
 
@@ -1214,9 +1262,15 @@ namespace rap {
 			}
 
 			endPageRendering(commandBuffer);
+			dirtyPages[virtualIndex] = 0;
+
+			++renderedPageCount;
 		}
 
 		prepareAtlasForSampling(commandBuffer);
+
+		std::cout << "VSM rendered pages: "
+			<< renderedPageCount << '\n';
 	}
 
 	//get funcs
