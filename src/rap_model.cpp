@@ -1,10 +1,8 @@
+
 #include "rap_model.hpp"
 #include "rap_utils.hpp"
 
 // Libraries
-#define TINYOBJLOADER_IMPLEMENTATION
-#include <tiny_obj_loader.h>
-
 #include <tiny_gltf.h>
 
 #define GLM_ENABLE_EXPERIMENTAL
@@ -24,7 +22,6 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 namespace {
@@ -35,21 +32,12 @@ namespace {
         std::size_t stride = 0;
     };
 
-
-    [[noreturn]] void glbError(
-        const std::string& message) {
-
-        throw std::runtime_error(
-            "GLB loader: " + message
-        );
+    [[noreturn]] void glbError(const std::string& message) {
+        throw std::runtime_error("GLB loader: " + message);
     }
 
-
-    std::size_t getComponentSize(
-        int componentType) {
-
+    std::size_t getComponentSize(int componentType) {
         switch (componentType) {
-
         case TINYGLTF_COMPONENT_TYPE_BYTE:
         case TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE:
             return 1;
@@ -71,7 +59,6 @@ namespace {
         }
     }
 
-
     const unsigned char* getAccessorData(
         const tinygltf::Model& model,
         const tinygltf::Accessor& accessor,
@@ -79,38 +66,27 @@ namespace {
         std::size_t& stride) {
 
         if (accessor.sparse.isSparse) {
-            glbError(
-                "Sparse accessors are not supported by this loader."
-            );
+            glbError("Sparse accessors are not supported by this loader.");
         }
 
         if (accessor.bufferView < 0 ||
-            static_cast<std::size_t>(accessor.bufferView) >=
-            model.bufferViews.size()) {
-
+            static_cast<std::size_t>(accessor.bufferView) >= model.bufferViews.size()) {
             glbError("Accessor references an invalid buffer view.");
         }
 
         const tinygltf::BufferView& view =
-            model.bufferViews[
-                static_cast<std::size_t>(accessor.bufferView)
-            ];
+            model.bufferViews[static_cast<std::size_t>(accessor.bufferView)];
 
         if (view.buffer < 0 ||
-            static_cast<std::size_t>(view.buffer) >=
-            model.buffers.size()) {
-
+            static_cast<std::size_t>(view.buffer) >= model.buffers.size()) {
             glbError("Buffer view references an invalid buffer.");
         }
 
         const tinygltf::Buffer& buffer =
-            model.buffers[
-                static_cast<std::size_t>(view.buffer)
-            ];
+            model.buffers[static_cast<std::size_t>(view.buffer)];
 
         if (view.byteOffset > buffer.data.size() ||
             view.byteLength > buffer.data.size() - view.byteOffset) {
-
             glbError("Buffer view exceeds its buffer.");
         }
 
@@ -133,14 +109,11 @@ namespace {
         }
 
         if (accessor.count > 0) {
-
             const std::size_t available =
                 view.byteLength - accessor.byteOffset;
 
             if (accessor.count - 1 >
-                (std::numeric_limits<std::size_t>::max() -
-                    elementSize) / stride) {
-
+                (std::numeric_limits<std::size_t>::max() - elementSize) / stride) {
                 glbError("Accessor size overflows addressable memory.");
             }
 
@@ -152,11 +125,8 @@ namespace {
             }
         }
 
-        return buffer.data.data() +
-            view.byteOffset +
-            accessor.byteOffset;
+        return buffer.data.data() + view.byteOffset + accessor.byteOffset;
     }
-
 
     FloatAccessorData getFloatAccessor(
         const tinygltf::Model& model,
@@ -166,31 +136,19 @@ namespace {
         const std::string& attributeName) {
 
         if (accessorIndex < 0 ||
-            static_cast<std::size_t>(accessorIndex) >=
-            model.accessors.size()) {
-
-            glbError(
-                attributeName + " references an invalid accessor."
-            );
+            static_cast<std::size_t>(accessorIndex) >= model.accessors.size()) {
+            glbError(attributeName + " references an invalid accessor.");
         }
 
         const tinygltf::Accessor& accessor =
-            model.accessors[
-                static_cast<std::size_t>(accessorIndex)
-            ];
+            model.accessors[static_cast<std::size_t>(accessorIndex)];
 
-        if (accessor.componentType !=
-            TINYGLTF_COMPONENT_TYPE_FLOAT) {
-
-            glbError(
-                attributeName + " must use 32-bit floating-point values."
-            );
+        if (accessor.componentType != TINYGLTF_COMPONENT_TYPE_FLOAT) {
+            glbError(attributeName + " must use 32-bit floating-point values.");
         }
 
         if (accessor.type != expectedType) {
-            glbError(
-                attributeName + " has an invalid vector type."
-            );
+            glbError(attributeName + " has an invalid vector type.");
         }
 
         if (accessor.count == 0) {
@@ -198,26 +156,15 @@ namespace {
         }
 
         const std::size_t elementSize =
-            sizeof(float) *
-            static_cast<std::size_t>(expectedComponents);
+            sizeof(float) * static_cast<std::size_t>(expectedComponents);
 
         std::size_t stride = 0;
 
         const unsigned char* data =
-            getAccessorData(
-                model,
-                accessor,
-                elementSize,
-                stride
-            );
+            getAccessorData(model, accessor, elementSize, stride);
 
-        return {
-            data,
-            accessor.count,
-            stride
-        };
+        return { data, accessor.count, stride };
     }
-
 
     void readFloat3(
         const FloatAccessorData& accessor,
@@ -232,13 +179,8 @@ namespace {
             sizeof(values)
         );
 
-        result = {
-            values[0],
-            values[1],
-            values[2]
-        };
+        result = { values[0], values[1], values[2] };
     }
-
 
     void readFloat2(
         const FloatAccessorData& accessor,
@@ -253,12 +195,8 @@ namespace {
             sizeof(values)
         );
 
-        result = {
-            values[0],
-            values[1]
-        };
+        result = { values[0], values[1] };
     }
-
 
     std::uint32_t readGLBIndex(
         const tinygltf::Model& model,
@@ -267,11 +205,9 @@ namespace {
         std::size_t stride,
         std::size_t index) {
 
-        const unsigned char* element =
-            data + index * stride;
+        const unsigned char* element = data + index * stride;
 
         switch (accessor.componentType) {
-
         case TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE: {
             std::uint8_t value{};
             std::memcpy(&value, element, sizeof(value));
@@ -292,12 +228,9 @@ namespace {
 
         default:
             (void)model;
-            glbError(
-                "Indices must use unsigned 8-bit, 16-bit, or 32-bit values."
-            );
+            glbError("Indices must use unsigned 8-bit, 16-bit, or 32-bit values.");
         }
     }
-
 
     void loadGLB(
         rap::RaptorModel::Builder& builder,
@@ -309,13 +242,12 @@ namespace {
         std::string error;
         std::string warning;
 
-        const bool loaded =
-            loader.LoadBinaryFromFile(
-                &model,
-                &error,
-                &warning,
-                filepath
-            );
+        const bool loaded = loader.LoadBinaryFromFile(
+            &model,
+            &error,
+            &warning,
+            filepath
+        );
 
         if (!loaded) {
             glbError(
@@ -332,26 +264,24 @@ namespace {
 
         for (const tinygltf::Image& image : model.images) {
             if (image.width <= 0 || image.height <= 0) {
-                glbError("GLB contains an image with invalid Dimensions");
+                glbError("GLB contains an image with invalid dimensions.");
             }
 
-            if (image.bits != 8 ||
-                (image.component != 3 && image.component != 4)) {
-                glbError("Raptor supports 8-bit RGB and RGBA textures only");
+            if (image.bits != 8 || (image.component != 3 && image.component != 4)) {
+                glbError("Raptor supports 8-bit RGB and RGBA textures only.");
             }
 
             const std::size_t pixelCount =
                 static_cast<std::size_t>(image.width) * image.height;
 
             if (image.image.size() != pixelCount * image.component) {
-                glbError("GLB image data has an invalid size");
+                glbError("GLB image data has an invalid size.");
             }
 
             rap::RaptorModel::TextureData texture{};
-            
+
             texture.width = static_cast<uint32_t>(image.width);
             texture.height = static_cast<uint32_t>(image.height);
-
             texture.pixels.resize(pixelCount * 4);
 
             for (std::size_t i = 0; i < pixelCount; ++i) {
@@ -362,41 +292,38 @@ namespace {
                 texture.pixels[dst + 1] = image.image[src + 1];
                 texture.pixels[dst + 2] = image.image[src + 2];
 
-                //alpha color image preservation thing
+                // Preserve alpha when the source image has it.
                 texture.pixels[dst + 3] =
                     image.component == 4 ? image.image[src + 3] : 255;
             }
 
             builder.textures.push_back(std::move(texture));
         }
+
         builder.materials.clear();
 
         for (const tinygltf::Material& gltfMaterial : model.materials) {
             rap::RaptorModel::Material material{};
 
             const int textureIndex =
-                gltfMaterial.pbrMetallicRoughness
-                .baseColorTexture.index;
+                gltfMaterial.pbrMetallicRoughness.baseColorTexture.index;
 
             if (textureIndex >= 0) {
-                if (static_cast<std::size_t>(textureIndex) >=
-                    model.textures.size()) {
-                    glbError("Material refrences an invalid texture");
+                if (static_cast<std::size_t>(textureIndex) >= model.textures.size()) {
+                    glbError("Material references an invalid texture.");
                 }
 
                 const int imageIndex =
-                    model.textures[
-                        static_cast<std::size_t>(textureIndex)
-                    ].source;
+                    model.textures[static_cast<std::size_t>(textureIndex)].source;
 
                 if (imageIndex < 0 ||
-                    static_cast<std::size_t>(imageIndex) >=
-                    builder.textures.size()) {
-                    glbError("Texture refrences an invalid image");
+                    static_cast<std::size_t>(imageIndex) >= builder.textures.size()) {
+                    glbError("Texture references an invalid image.");
                 }
 
                 material.baseColorTextureIndex = imageIndex;
             }
+
             builder.materials.push_back(material);
         }
 
@@ -404,19 +331,15 @@ namespace {
         builder.indices.clear();
         builder.primitive.clear();
 
-        // glTF meshes are not scene objects by themselves. Nodes decide
-        // where each mesh actually lives, so walk the active scene instead
-        // of blindly drawing every mesh at the origin.
+        // Traverse the active scene because nodes determine mesh transforms.
         auto makeNodeTransform = [](const tinygltf::Node& node) {
             if (node.matrix.size() == 16) {
                 glm::mat4 matrix{ 1.0f };
 
-                // glTF matrices are column-major, just like GLM.
                 for (int column = 0; column < 4; ++column) {
                     for (int row = 0; row < 4; ++row) {
-                        matrix[column][row] = static_cast<float>(
-                            node.matrix[column * 4 + row]
-                        );
+                        matrix[column][row] =
+                            static_cast<float>(node.matrix[column * 4 + row]);
                     }
                 }
 
@@ -444,8 +367,7 @@ namespace {
             }
 
             if (node.rotation.size() == 4) {
-                // glTF stores quaternions as x, y, z, w.
-                rotation = glm::quat{
+                rotation = {
                     static_cast<float>(node.rotation[3]),
                     static_cast<float>(node.rotation[0]),
                     static_cast<float>(node.rotation[1]),
@@ -453,6 +375,7 @@ namespace {
                 };
 
                 const float rotationLength = glm::length(rotation);
+
                 if (rotationLength > 0.000001f) {
                     rotation = glm::normalize(rotation);
                 }
@@ -464,7 +387,7 @@ namespace {
             return glm::translate(glm::mat4{ 1.0f }, translation) *
                 glm::mat4_cast(rotation) *
                 glm::scale(glm::mat4{ 1.0f }, scale);
-        };
+            };
 
         auto appendMesh = [&](int meshIndex, const glm::mat4& worldMatrix) {
             if (meshIndex < 0 ||
@@ -479,8 +402,6 @@ namespace {
                 glbError("A mesh node has a singular transform (zero scale).");
             }
 
-            // Normals are directions perpendicular to the surface. They
-            // need inverse-transpose, not the position transform.
             const glm::mat3 normalMatrix =
                 glm::transpose(glm::inverse(worldLinear));
 
@@ -520,6 +441,7 @@ namespace {
 
                 FloatAccessorData normals{};
                 FloatAccessorData uvs{};
+
                 bool hasNormals = false;
                 bool hasUVs = false;
 
@@ -538,6 +460,7 @@ namespace {
                     if (normals.count != positions.count) {
                         glbError("NORMAL count does not match POSITION count.");
                     }
+
                     hasNormals = true;
                 }
 
@@ -556,17 +479,16 @@ namespace {
                     if (uvs.count != positions.count) {
                         glbError("TEXCOORD_0 count does not match POSITION count.");
                     }
+
                     hasUVs = true;
                 }
 
                 if (positions.count > std::numeric_limits<std::uint32_t>::max() ||
                     builder.vertices.size() >
-                        std::numeric_limits<std::uint32_t>::max() - positions.count) {
+                    std::numeric_limits<std::uint32_t>::max() - positions.count) {
                     glbError("The model has too many vertices for uint32 indices.");
                 }
 
-                // Gather local indices first. We need them to generate a
-                // fallback normal if a model forgot to export NORMAL.
                 std::vector<std::uint32_t> localIndices;
 
                 if (primitive.indices >= 0) {
@@ -594,7 +516,9 @@ namespace {
 
                     const std::size_t componentSize =
                         getComponentSize(indexAccessor.componentType);
+
                     std::size_t indexStride = 0;
+
                     const unsigned char* indexData = getAccessorData(
                         model,
                         indexAccessor,
@@ -603,6 +527,7 @@ namespace {
                     );
 
                     localIndices.reserve(indexAccessor.count);
+
                     for (std::size_t i = 0; i < indexAccessor.count; ++i) {
                         const std::uint32_t localIndex = readGLBIndex(
                             model,
@@ -615,6 +540,7 @@ namespace {
                         if (localIndex >= positions.count) {
                             glbError("An index references a nonexistent vertex.");
                         }
+
                         localIndices.push_back(localIndex);
                     }
                 }
@@ -624,14 +550,12 @@ namespace {
                     }
 
                     localIndices.reserve(positions.count);
+
                     for (std::size_t i = 0; i < positions.count; ++i) {
                         localIndices.push_back(static_cast<std::uint32_t>(i));
                     }
                 }
 
-                // A reflected node transform reverses triangle winding.
-                // Flip each triangle so its winding still agrees with its
-                // transformed normal.
                 if (mirrored) {
                     for (std::size_t i = 0; i < localIndices.size(); i += 3) {
                         std::swap(localIndices[i + 1], localIndices[i + 2]);
@@ -641,14 +565,24 @@ namespace {
                 const std::uint32_t baseVertex =
                     static_cast<std::uint32_t>(builder.vertices.size());
 
-                std::vector<glm::vec3> generatedNormalSums(positions.count, glm::vec3{ 0.0f });
+                std::vector<glm::vec3> generatedNormalSums(
+                    positions.count, glm::vec3{ 0.0f }
+                );
+
                 std::vector<glm::vec3> transformedPositions(positions.count);
-                std::vector<glm::vec3> transformedNormals(positions.count, glm::vec3{ 0.0f });
-                std::vector<glm::vec2> texcoords(positions.count, glm::vec2{ 0.0f });
+                std::vector<glm::vec3> transformedNormals(
+                    positions.count, glm::vec3{ 0.0f }
+                );
+
+                std::vector<glm::vec2> texcoords(
+                    positions.count, glm::vec2{ 0.0f }
+                );
 
                 for (std::size_t i = 0; i < positions.count; ++i) {
                     glm::vec3 position{};
+
                     readFloat3(positions, i, position);
+
                     transformedPositions[i] =
                         glm::vec3(worldMatrix * glm::vec4(position, 1.0f));
 
@@ -657,7 +591,8 @@ namespace {
                         readFloat3(normals, i, normal);
 
                         if (glm::dot(normal, normal) > 0.0000001f) {
-                            transformedNormals[i] = glm::normalize(normalMatrix * normal);
+                            transformedNormals[i] =
+                                glm::normalize(normalMatrix * normal);
                         }
                     }
 
@@ -666,16 +601,17 @@ namespace {
                     }
                 }
 
-                // Compute smooth fallback normals only where needed. This
-                // also repairs zero/invalid entries without flattening the
-                // good normals already supplied by the asset.
                 for (std::size_t i = 0; i < localIndices.size(); i += 3) {
                     const std::uint32_t a = localIndices[i + 0];
                     const std::uint32_t b = localIndices[i + 1];
                     const std::uint32_t c = localIndices[i + 2];
 
-                    const glm::vec3 edgeA = transformedPositions[b] - transformedPositions[a];
-                    const glm::vec3 edgeB = transformedPositions[c] - transformedPositions[a];
+                    const glm::vec3 edgeA =
+                        transformedPositions[b] - transformedPositions[a];
+
+                    const glm::vec3 edgeB =
+                        transformedPositions[c] - transformedPositions[a];
+
                     const glm::vec3 faceNormal = glm::cross(edgeA, edgeB);
 
                     if (glm::dot(faceNormal, faceNormal) > 0.0000001f) {
@@ -687,11 +623,13 @@ namespace {
 
                 for (std::size_t i = 0; i < positions.count; ++i) {
                     rap::RaptorModel::Vertex vertex{};
+
                     vertex.position = transformedPositions[i];
                     vertex.color = { 1.0f, 1.0f, 1.0f };
                     vertex.uv = texcoords[i];
 
                     const glm::vec3 generated = generatedNormalSums[i];
+
                     if (glm::dot(transformedNormals[i], transformedNormals[i]) > 0.0000001f) {
                         vertex.normal = glm::normalize(transformedNormals[i]);
                     }
@@ -716,22 +654,25 @@ namespace {
 
                 if (primitive.material < -1 ||
                     (primitive.material >= 0 &&
-                     static_cast<std::size_t>(primitive.material) >= model.materials.size())) {
+                        static_cast<std::size_t>(primitive.material) >= model.materials.size())) {
                     glbError("A primitive references an invalid material.");
                 }
 
                 rap::RaptorModel::Primitive modelPrimitive{};
+
                 modelPrimitive.firstIndex = firstIndex;
                 modelPrimitive.indexCount =
                     static_cast<std::uint32_t>(builder.indices.size()) - firstIndex;
                 modelPrimitive.materialIndex = primitive.material;
+
                 builder.primitive.push_back(modelPrimitive);
             }
-        };
+            };
 
         std::vector<bool> activeNodes(model.nodes.size(), false);
 
         std::function<void(int, const glm::mat4&)> visitNode;
+
         visitNode = [&](int nodeIndex, const glm::mat4& parentMatrix) {
             if (nodeIndex < 0 ||
                 static_cast<std::size_t>(nodeIndex) >= model.nodes.size()) {
@@ -739,13 +680,17 @@ namespace {
             }
 
             const std::size_t index = static_cast<std::size_t>(nodeIndex);
+
             if (activeNodes[index]) {
                 glbError("The glTF scene graph contains a node cycle.");
             }
 
             activeNodes[index] = true;
+
             const tinygltf::Node& node = model.nodes[index];
-            const glm::mat4 worldMatrix = parentMatrix * makeNodeTransform(node);
+
+            const glm::mat4 worldMatrix =
+                parentMatrix * makeNodeTransform(node);
 
             if (node.mesh >= 0) {
                 appendMesh(node.mesh, worldMatrix);
@@ -756,12 +701,13 @@ namespace {
             }
 
             activeNodes[index] = false;
-        };
+            };
 
         bool visitedScene = false;
 
         if (!model.scenes.empty()) {
             int sceneIndex = model.defaultScene;
+
             if (sceneIndex < 0 ||
                 static_cast<std::size_t>(sceneIndex) >= model.scenes.size()) {
                 sceneIndex = 0;
@@ -776,12 +722,12 @@ namespace {
             }
         }
         else if (!model.nodes.empty()) {
-            // Some small GLBs omit the scenes array. Find root nodes from
-            // the node graph and traverse them anyway.
             std::vector<bool> hasParent(model.nodes.size(), false);
+
             for (const tinygltf::Node& node : model.nodes) {
                 for (const int child : node.children) {
-                    if (child >= 0 && static_cast<std::size_t>(child) < hasParent.size()) {
+                    if (child >= 0 &&
+                        static_cast<std::size_t>(child) < hasParent.size()) {
                         hasParent[static_cast<std::size_t>(child)] = true;
                     }
                 }
@@ -795,7 +741,6 @@ namespace {
             }
         }
 
-        // Backwards-compatible fallback for unusual mesh-only GLBs.
         if (!visitedScene) {
             for (std::size_t i = 0; i < model.meshes.size(); ++i) {
                 appendMesh(static_cast<int>(i), glm::mat4{ 1.0f });
@@ -808,7 +753,6 @@ namespace {
     }
 
 } // namespace
-
 
 namespace std {
 
@@ -832,8 +776,7 @@ namespace std {
         }
     };
 
-}
-
+} // namespace std
 
 namespace rap {
 
@@ -878,7 +821,6 @@ namespace rap {
 
     RaptorModel::~RaptorModel() {}
 
-
     std::unique_ptr<RaptorModel> RaptorModel::createModelFromFile(
         RaptorDevice& device,
         const std::string& filepath) {
@@ -886,39 +828,23 @@ namespace rap {
         Builder builder{};
         builder.loadModel(filepath);
 
-        return std::make_unique<RaptorModel>(
-            device,
-            builder
-        );
+        return std::make_unique<RaptorModel>(device, builder);
     }
-
 
     void RaptorModel::createVertexBuffer(
         const std::vector<Vertex>& vertices) {
 
-        vertexCount =
-            static_cast<std::uint32_t>(
-                vertices.size()
-                );
+        vertexCount = static_cast<std::uint32_t>(vertices.size());
 
-        assert(
-            vertexCount >= 3 &&
-            "Vertex count must be at least 3"
-        );
+        assert(vertexCount >= 3 && "Vertex count must be at least 3");
 
         if (vertices.empty()) {
-            throw std::runtime_error(
-                "Cannot create a model with no vertices."
-            );
+            throw std::runtime_error("Cannot create a model with no vertices.");
         }
 
-        const VkDeviceSize bufferSize =
-            sizeof(Vertex) * vertexCount;
+        const VkDeviceSize bufferSize = sizeof(Vertex) * vertexCount;
+        const std::uint32_t vertexSize = sizeof(Vertex);
 
-        const std::uint32_t vertexSize =
-            sizeof(Vertex);
-
-        // Staging buffer
         RapBuffer stagingBuffer{
             device,
             vertexSize,
@@ -929,21 +855,16 @@ namespace rap {
         };
 
         stagingBuffer.map();
+        stagingBuffer.writeToBuffer(const_cast<Vertex*>(vertices.data()));
 
-        stagingBuffer.writeToBuffer(
-            const_cast<Vertex*>(vertices.data())
+        vertexBuffer = std::make_unique<RapBuffer>(
+            device,
+            vertexSize,
+            vertexCount,
+            VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |
+            VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT
         );
-
-        // Device-local vertex buffer
-        vertexBuffer =
-            std::make_unique<RapBuffer>(
-                device,
-                vertexSize,
-                vertexCount,
-                VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |
-                VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT
-            );
 
         device.copyBuffer(
             stagingBuffer.getBuffer(),
@@ -952,29 +873,19 @@ namespace rap {
         );
     }
 
-
     void RaptorModel::createIndexBuffer(
         const std::vector<std::uint32_t>& indices) {
 
-        indexCount =
-            static_cast<std::uint32_t>(
-                indices.size()
-                );
-
-        hasIndexBuffer =
-            indexCount > 0;
+        indexCount = static_cast<std::uint32_t>(indices.size());
+        hasIndexBuffer = indexCount > 0;
 
         if (!hasIndexBuffer) {
             return;
         }
 
-        const VkDeviceSize bufferSize =
-            sizeof(std::uint32_t) * indexCount;
+        const VkDeviceSize bufferSize = sizeof(std::uint32_t) * indexCount;
+        const std::uint32_t indexSize = sizeof(std::uint32_t);
 
-        const std::uint32_t indexSize =
-            sizeof(std::uint32_t);
-
-        // Staging buffer
         RapBuffer stagingBuffer{
             device,
             indexSize,
@@ -985,21 +896,16 @@ namespace rap {
         };
 
         stagingBuffer.map();
+        stagingBuffer.writeToBuffer(const_cast<std::uint32_t*>(indices.data()));
 
-        stagingBuffer.writeToBuffer(
-            const_cast<std::uint32_t*>(indices.data())
+        indexBuffer = std::make_unique<RapBuffer>(
+            device,
+            indexSize,
+            indexCount,
+            VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
+            VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT
         );
-
-        // Device-local index buffer
-        indexBuffer =
-            std::make_unique<RapBuffer>(
-                device,
-                indexSize,
-                indexCount,
-                VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
-                VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT
-            );
 
         device.copyBuffer(
             stagingBuffer.getBuffer(),
@@ -1008,17 +914,9 @@ namespace rap {
         );
     }
 
-
-    void RaptorModel::bind(
-        VkCommandBuffer commandBuffer) {
-
-        VkBuffer buffers[] = {
-            vertexBuffer->getBuffer()
-        };
-
-        VkDeviceSize offsets[] = {
-            0
-        };
+    void RaptorModel::bind(VkCommandBuffer commandBuffer) {
+        VkBuffer buffers[] = { vertexBuffer->getBuffer() };
+        VkDeviceSize offsets[] = { 0 };
 
         vkCmdBindVertexBuffers(
             commandBuffer,
@@ -1029,7 +927,6 @@ namespace rap {
         );
 
         if (hasIndexBuffer) {
-
             vkCmdBindIndexBuffer(
                 commandBuffer,
                 indexBuffer->getBuffer(),
@@ -1039,12 +936,8 @@ namespace rap {
         }
     }
 
-
-    void RaptorModel::draw(
-        VkCommandBuffer commandBuffer) {
-
+    void RaptorModel::draw(VkCommandBuffer commandBuffer) {
         if (hasIndexBuffer) {
-
             vkCmdDrawIndexed(
                 commandBuffer,
                 indexCount,
@@ -1055,7 +948,6 @@ namespace rap {
             );
         }
         else {
-
             vkCmdDraw(
                 commandBuffer,
                 vertexCount,
@@ -1066,31 +958,30 @@ namespace rap {
         }
     }
 
-	VkDescriptorImageInfo RaptorModel::getTextureDescriptorInfo(
-		size_t index) const {
-		if (index >= textures.size()) {
-			throw std::runtime_error(
-				" glbTexture index out of range."
-			);
-		}
-		
-		VkDescriptorImageInfo imageInfo{};
-		imageInfo.sampler = textures[index]->getSampler();
-		imageInfo.imageView = textures[index]->getImageView();
-		imageInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    VkDescriptorImageInfo RaptorModel::getTextureDescriptorInfo(
+        size_t index) const {
 
-		return imageInfo;
-	}
+        if (index >= textures.size()) {
+            throw std::runtime_error("glbTexture index out of range.");
+        }
+
+        VkDescriptorImageInfo imageInfo{};
+
+        imageInfo.sampler = textures[index]->getSampler();
+        imageInfo.imageView = textures[index]->getImageView();
+        imageInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+
+        return imageInfo;
+    }
 
     void RaptorModel::drawPrimitive(
         VkCommandBuffer commandBuffer,
         uint32_t firstIndex,
-        uint32_t indexCount
-    ) {
+        uint32_t indexCount) {
 
-		if (!hasIndexBuffer || indexCount == 0) {
+        if (!hasIndexBuffer || indexCount == 0) {
             return;
-		}
+        }
 
         vkCmdDrawIndexed(
             commandBuffer,
@@ -1105,65 +996,48 @@ namespace rap {
     std::vector<VkVertexInputBindingDescription>
         RaptorModel::Vertex::getBindingDescriptions() {
 
-        std::vector<VkVertexInputBindingDescription>
-            bindingDescriptions(1);
+        std::vector<VkVertexInputBindingDescription> bindingDescriptions(1);
 
         bindingDescriptions[0].binding = 0;
         bindingDescriptions[0].stride = sizeof(Vertex);
-        bindingDescriptions[0].inputRate =
-            VK_VERTEX_INPUT_RATE_VERTEX;
+        bindingDescriptions[0].inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
 
         return bindingDescriptions;
     }
 
-
     std::vector<VkVertexInputAttributeDescription>
         RaptorModel::Vertex::getAttributeDescriptions() {
 
-        std::vector<VkVertexInputAttributeDescription>
-            attributeDescriptions{};
+        std::vector<VkVertexInputAttributeDescription> attributeDescriptions{};
 
         attributeDescriptions.push_back({
-            0,
-            0,
-            VK_FORMAT_R32G32B32_SFLOAT,
-            offsetof(Vertex, position)
+            0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, position)
             });
 
         attributeDescriptions.push_back({
-            1,
-            0,
-            VK_FORMAT_R32G32B32_SFLOAT,
-            offsetof(Vertex, color)
+            1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, color)
             });
 
         attributeDescriptions.push_back({
-            2,
-            0,
-            VK_FORMAT_R32G32B32_SFLOAT,
-            offsetof(Vertex, normal)
+            2, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, normal)
             });
 
         attributeDescriptions.push_back({
-            3,
-            0,
-            VK_FORMAT_R32G32_SFLOAT,
-            offsetof(Vertex, uv)
+            3, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, uv)
             });
 
         return attributeDescriptions;
     }
 
-
-    void RaptorModel::Builder::loadModel(
-        const std::string& filepath) {
+    void RaptorModel::Builder::loadModel(const std::string& filepath) {
 
         vertices.clear();
         indices.clear();
+        primitive.clear();
+        materials.clear();
+        textures.clear();
 
-        // Detect file extension.
-        const std::size_t dot =
-            filepath.find_last_of('.');
+        const std::size_t dot = filepath.find_last_of('.');
 
         if (dot == std::string::npos) {
             throw std::runtime_error(
@@ -1171,192 +1045,25 @@ namespace rap {
             );
         }
 
-        std::string extension =
-            filepath.substr(dot);
+        std::string extension = filepath.substr(dot);
 
         std::transform(
             extension.begin(),
             extension.end(),
             extension.begin(),
             [](unsigned char character) {
-                return static_cast<char>(
-                    std::tolower(character)
-                    );
+                return static_cast<char>(std::tolower(character));
             }
         );
 
-        if (extension == ".glb") {
-            loadGLB(*this, filepath);
-            return;
-        }
-
-        if (extension != ".obj") {
+        if (extension != ".glb") {
             throw std::runtime_error(
                 "Unsupported model format '" + extension +
-                "'. Supported formats: .obj, .glb"
+                "'. Raptor supports .glb only."
             );
         }
 
-        // Existing OBJ loading path.
-        tinyobj::attrib_t attrib;
-
-        std::vector<tinyobj::shape_t> shapes;
-        std::vector<tinyobj::material_t> materials;
-
-        std::string warn;
-        std::string err;
-
-        if (!tinyobj::LoadObj(
-            &attrib,
-            &shapes,
-            &materials,
-            &warn,
-            &err,
-            filepath.c_str())) {
-
-            throw std::runtime_error(
-                "OBJ loader: " + warn + err
-            );
-        }
-
-        std::unordered_map<
-            Vertex,
-            std::uint32_t
-        > uniqueVertices{};
-
-        for (const auto& shape : shapes) {
-
-            for (const auto& index :
-                shape.mesh.indices) {
-
-                Vertex vertex{};
-
-                // Position
-                if (index.vertex_index >= 0) {
-
-                    const std::size_t positionIndex =
-                        static_cast<std::size_t>(
-                            index.vertex_index
-                            ) * 3;
-
-                    if (positionIndex + 2 >=
-                        attrib.vertices.size()) {
-
-                        throw std::runtime_error(
-                            "OBJ loader: Invalid vertex position index."
-                        );
-                    }
-
-                    vertex.position = {
-                        attrib.vertices[positionIndex + 0],
-                        attrib.vertices[positionIndex + 1],
-                        attrib.vertices[positionIndex + 2]
-                    };
-
-                    // OBJ vertex colors, when present.
-                    if (positionIndex + 2 <
-                        attrib.colors.size()) {
-
-                        vertex.color = {
-                            attrib.colors[positionIndex + 0],
-                            attrib.colors[positionIndex + 1],
-                            attrib.colors[positionIndex + 2]
-                        };
-                    }
-                    else {
-
-                        vertex.color = {
-                            1.0f,
-                            1.0f,
-                            1.0f
-                        };
-                    }
-                }
-
-                // Normal
-                if (index.normal_index >= 0) {
-
-                    const std::size_t normalIndex =
-                        static_cast<std::size_t>(
-                            index.normal_index
-                            ) * 3;
-
-                    if (normalIndex + 2 >=
-                        attrib.normals.size()) {
-
-                        throw std::runtime_error(
-                            "OBJ loader: Invalid normal index."
-                        );
-                    }
-
-                    vertex.normal = {
-                        attrib.normals[normalIndex + 0],
-                        attrib.normals[normalIndex + 1],
-                        attrib.normals[normalIndex + 2]
-                    };
-                }
-
-                // UV
-                if (index.texcoord_index >= 0) {
-
-                    const std::size_t uvIndex =
-                        static_cast<std::size_t>(
-                            index.texcoord_index
-                            ) * 2;
-
-                    if (uvIndex + 1 >=
-                        attrib.texcoords.size()) {
-
-                        throw std::runtime_error(
-                            "OBJ loader: Invalid texture coordinate index."
-                        );
-                    }
-
-                    vertex.uv = {
-                        attrib.texcoords[uvIndex + 0],
-                        attrib.texcoords[uvIndex + 1]
-                    };
-                }
-
-                // Deduplicate OBJ vertices.
-                const auto found =
-                    uniqueVertices.find(vertex);
-
-                if (found == uniqueVertices.end()) {
-
-                    if (vertices.size() >=
-                        std::numeric_limits<std::uint32_t>::max()) {
-
-                        throw std::runtime_error(
-                            "OBJ loader: Too many vertices."
-                        );
-                    }
-
-                    const std::uint32_t newIndex =
-                        static_cast<std::uint32_t>(
-                            vertices.size()
-                            );
-
-                    uniqueVertices.emplace(
-                        vertex,
-                        newIndex
-                    );
-
-                    vertices.push_back(vertex);
-
-                    indices.push_back(newIndex);
-                }
-                else {
-                    indices.push_back(found->second);
-                }
-            }
-        }
-
-        if (vertices.empty() || indices.empty()) {
-            throw std::runtime_error(
-                "OBJ loader: The file contains no usable geometry."
-            );
-        }
+        loadGLB(*this, filepath);
     }
 
 } // namespace rap
