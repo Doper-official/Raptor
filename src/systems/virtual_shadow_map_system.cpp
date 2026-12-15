@@ -1,6 +1,7 @@
 #include "systems/virtual_shadow_map_system.hpp"
 
 //my libs
+#include "rap_frame_info.hpp"
 
 //glm
 #include <glm/glm.hpp>
@@ -11,7 +12,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <limits>
-#include <iostream>
+#include <cstring>
 
 namespace {
 	struct ShadowPushConstants {
@@ -20,6 +21,47 @@ namespace {
 	};
 
 	static_assert(sizeof(ShadowPushConstants) == 128);
+
+	uint64_t calculateShadowSceneSignature(
+		rap::FrameInfo& frameInfo,
+		const glm::mat4& lightViewProjection
+	) {
+		uint64_t hash = 1469598103934665603ull;
+
+		auto combine = [&hash](uint64_t value) {
+			hash ^= value;
+			hash *= 1099511628211ull;
+		};
+
+		auto hashMatrix = [&combine](const glm::mat4& matrix) {
+			for (uint32_t column = 0; column < 4; ++column) {
+				for (uint32_t row = 0; row < 4; ++row) {
+					uint32_t bits = 0;
+					const float value = matrix[column][row];
+
+					std::memcpy(&bits, &value, sizeof(bits));
+					combine(bits);
+				}
+			}
+		};
+
+		hashMatrix(lightViewProjection);
+
+		for (auto& [id, object] : frameInfo.gameObjects) {
+			if (!object.model) {
+				continue;
+			}
+
+			combine(id);
+			combine(
+				reinterpret_cast<uintptr_t>(object.model.get())
+			);
+
+			hashMatrix(object.transform.mat4());
+		}
+
+		return hash;
+	}
 }
 
 namespace rap {
@@ -33,6 +75,9 @@ namespace rap {
 			VIRTUAL_PAGE_TABLE_SIZE,
 			INVALID_PAGE
 		);
+
+		//initialise da dirtypages
+		dirtyPages.resize(VIRTUAL_PAGE_TABLE_SIZE, 0);
 
 		//fill the physical page allocator
 		freePages.reserve(PHYSICAL_PAGE_COUNT);
@@ -881,23 +926,7 @@ namespace rap {
 			const glm::vec3& boundsMin = object.model->getBoundsMin();
 			const glm::vec3& boundsMax = object.model->getBoundsMax();
 
-			std::cout
-				<< "Local bounds: min("
-				<< boundsMin.x << ", "
-				<< boundsMin.y << ", "
-				<< boundsMin.z << ") max("
-				<< boundsMax.x << ", "
-				<< boundsMax.y << ", "
-				<< boundsMax.z << ")\n";
-
 			const glm::mat4 modelMatrix = object.transform.mat4();
-
-			std::cout
-				<< "Object position: "
-				<< modelMatrix[3].x << ", "
-				<< modelMatrix[3].y << ", "
-				<< modelMatrix[3].z << '\n';
-
 			const glm::mat4 lightMatrix =
 				lightViewProjection * object.transform.mat4();
 
@@ -929,13 +958,6 @@ namespace rap {
 
 				minZ = std::min(minZ, ndc.z);
 				maxZ = std::max(maxZ, ndc.z);
-
-				std::cout
-					<< "Projected NDC bounds: min("
-					<< minNdc.x << ", " << minNdc.y
-					<< ") max("
-					<< maxNdc.x << ", " << maxNdc.y
-					<< ")\n";
 			}
 
 			if (!validBounds) {
@@ -1012,15 +1034,6 @@ namespace rap {
 				(maxPageX - minPageX + 1) *
 				(maxPageY - minPageY + 1);
 
-			std::cout
-				<< "Object VSM coverage: "
-				<< objectPageCount
-				<< " pages ("
-				<< minPageX << ", " << minPageY
-				<< ") -> ("
-				<< maxPageX << ", " << maxPageY
-				<< ")\n";
-
 			//request every page touched by this projected rectangle
 			for (uint32_t y = minPageY;y <= maxPageY; ++y) {
 				for (uint32_t x = minPageX; x <= maxPageX; ++x) {
@@ -1069,18 +1082,9 @@ namespace rap {
 				return distanceA < distanceB;
 			}
 		);
-
-		std::cout << "requested VSM pages: "
-			<< requestedIndicies.size()
-			<< '\n';
-
 		if (requestedIndicies.size() > PHYSICAL_PAGE_COUNT) {
 			requestedIndicies.resize(PHYSICAL_PAGE_COUNT);
 		}
-
-		std::cout << "selected VSM pages: "
-			<< requestedIndicies.size()
-			<< '\n';
 
 		//rebuild the final set of pages we can ACTUALLY keep....................................... e
 		std::vector<uint8_t> selected(VIRTUAL_PAGE_TABLE_SIZE, 0);
@@ -1097,6 +1101,7 @@ namespace rap {
 				const uint32_t y = index / pageCount;
 
 				releasePage(x, y);
+				dirtyPages[index] = 0;
 			}
 		}
 
@@ -1109,7 +1114,9 @@ namespace rap {
 			const uint32_t x = index % pageCount;
 			const uint32_t y = index / pageCount;
 
-			allocatePage(x, y);
+			if (allocatePage(x, y) != INVALID_PAGE) {
+				dirtyPages[index] = 1;
+			}
 		}
 	}
 
@@ -1119,6 +1126,23 @@ namespace rap {
 	) {
 
 		updatePageAllocation(frameInfo, lightViewProjection);
+
+		const uint64_t currentSignature =
+			calculateShadowSceneSignature(
+				frameInfo,
+				lightViewProjection
+			);
+
+		if (hasCachedSceneSignature &&
+			currentSignature != cachedSceneSignature) {
+
+			//conservative invalidation rerender all allocated pages
+			for (uint32_t index = 0; index < pageTable.size(); index++) {
+				if (pageTable[index] != INVALID_PAGE) {
+					dirtyPages[index] = 1;
+				}
+			}
+		}
 
 		VkCommandBuffer commandBuffer = frameInfo.commandBuffer;
 

@@ -168,6 +168,12 @@ namespace rap {
 		//Free physical pages
 		std::vector<uint32_t> freePages;
 
+		//shadow page cache
+		std::vector<uint8_t> dirtyPages;
+
+		uint64_t cachedSceneSignature = 0;
+		bool hasCachedSceneSignature = false;
+
 		uint32_t allocatedPageCount = 0;
 
 		VkPipelineLayout pipelineLayout{ VK_NULL_HANDLE };
