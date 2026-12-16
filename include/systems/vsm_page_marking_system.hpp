@@ -45,7 +45,7 @@ namespace rap {
 			uint32_t frameIndex
 		) const;
 
-		VkBuffer getRequestsBuffer(uint32_t frameIndex) const;
+		VkBuffer getRequestBuffer(uint32_t frameIndex) const;
 
 	private:
 		struct PushConstants {

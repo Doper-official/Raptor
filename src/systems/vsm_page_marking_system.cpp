@@ -426,5 +426,124 @@ namespace rap {
 			1
 		);
 
+		//compute writes must finish before the transfer reads
+		VkBufferMemoryBarrier computeToTransfer{};
+
+		computeToTransfer.sType =
+			VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+
+		computeToTransfer.srcAccessMask =
+			VK_ACCESS_SHADER_WRITE_BIT;
+
+		computeToTransfer.dstAccessMask =
+			VK_ACCESS_TRANSFER_READ_BIT;
+
+		computeToTransfer.srcQueueFamilyIndex =
+			VK_QUEUE_FAMILY_IGNORED;
+
+		computeToTransfer.dstQueueFamilyIndex =
+			VK_QUEUE_FAMILY_IGNORED;
+
+		computeToTransfer.buffer = requestBuffer;
+		computeToTransfer.offset = 0;
+		computeToTransfer.size = bufferSize;
+
+		vkCmdPipelineBarrier(
+			commandBuffer,
+			VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+			VK_PIPELINE_STAGE_TRANSFER_BIT,
+			0,
+			0, nullptr,
+			1, &computeToTransfer,
+			0, nullptr
+		);
+
+		//copy GPU requests into CPU readable staging memory
+		VkBufferCopy copyRegion{};
+
+		copyRegion.srcOffset = 0;
+		copyRegion.dstOffset = 0;
+		copyRegion.size = bufferSize;
+
+		vkCmdCopyBuffer(
+			commandBuffer,
+			requestBuffer,
+			readBackBuffers[frameIndex]->getBuffer(),
+			1,
+			&copyRegion
+		);
+
+		//make transfer writes visible to Host reads
+		VkBufferMemoryBarrier transferToHost{};
+
+		transferToHost.sType =
+			VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+
+		transferToHost.srcAccessMask =
+			VK_ACCESS_TRANSFER_WRITE_BIT;
+
+		transferToHost.dstAccessMask =
+			VK_ACCESS_TRANSFER_READ_BIT;
+
+		transferToHost.srcQueueFamilyIndex =
+			VK_QUEUE_FAMILY_IGNORED;
+
+		transferToHost.dstQueueFamilyIndex =
+			VK_QUEUE_FAMILY_IGNORED;
+
+		transferToHost.buffer =
+			readBackBuffers[frameIndex]->getBuffer();
+
+		transferToHost.offset = 0;
+		transferToHost.size = bufferSize;
+
+		vkCmdPipelineBarrier(
+			commandBuffer,
+			VK_PIPELINE_STAGE_TRANSFER_BIT,
+			VK_PIPELINE_STAGE_HOST_BIT,
+			0,
+			0, nullptr,
+			1, &transferToHost,
+			0, nullptr
+		);
 	}
-}
+
+	std::vector<uint32_t>
+		VsmPageMarkingSystem::readCompletedRequests(
+			uint32_t frameIndex
+		) const {
+		if (frameIndex >= RaptorSwapChain::MAX_FRAMES_IN_FLIGHT) {
+			throw std::runtime_error(
+				"vsm readback frame is out of range"
+			);
+		}
+
+		const auto* data =
+			static_cast<const uint32_t*>(
+				readBackBuffers[frameIndex]->getMappedMemory()
+			);
+
+		if (!data) {
+			throw std::runtime_error(
+				"VSM readback buffer is not mapped"
+			);
+		}
+
+		return std::vector<uint32_t>(
+			data,
+			data + VIRTUAL_PAGE_TOTAL
+		);
+	}
+
+	VkBuffer VsmPageMarkingSystem::getRequestBuffer(
+		uint32_t frameIndex
+	) const {
+		if (frameIndex >= RaptorSwapChain::MAX_FRAMES_IN_FLIGHT) {
+			throw std::runtime_error(
+				"VSM page marking frame index out of range"
+			);
+		}
+
+		return requestBuffers[frameIndex]->getBuffer();
+	}
+} // namespace
