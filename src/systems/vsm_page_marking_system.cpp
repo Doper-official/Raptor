@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include <cstring>
 
 namespace rap {
 	namespace {
@@ -104,6 +105,12 @@ namespace rap {
 					"failed to map vsm request Readback buffer"
 				);
 			}
+
+			std::memset(
+				readBackBuffers[i]->getMappedMemory(),
+				0,
+				static_cast<size_t>(bytes)
+			);
 		}
 	}
 
@@ -483,7 +490,7 @@ namespace rap {
 			VK_ACCESS_TRANSFER_WRITE_BIT;
 
 		transferToHost.dstAccessMask =
-			VK_ACCESS_TRANSFER_READ_BIT;
+			VK_ACCESS_HOST_READ_BIT;
 
 		transferToHost.srcQueueFamilyIndex =
 			VK_QUEUE_FAMILY_IGNORED;

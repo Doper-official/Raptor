@@ -424,6 +424,7 @@ namespace rap {
             );
 
             if (auto commandBuffer = rapRenderer.beginFrame()) {
+
                 const int frameIndex =
                     rapRenderer.getFrameIndex();
 
@@ -432,6 +433,11 @@ namespace rap {
                     static_cast<size_t>(frameIndex) <
                     uboBuffers.size()
                 );
+
+                const auto completedVsmRequests =
+                    vsmPageMarkingSystem.readCompletedRequests(
+                        static_cast<uint32_t>(frameIndex)
+                    );
 
                 FrameInfo frameInfo{
                     frameIndex,
@@ -506,7 +512,8 @@ namespace rap {
                 // PASS 2: current CPU allocator still runs as a reference path.
                 virtualShadowMapSystem.render(
                     frameInfo,
-                    ubo.directionalLightViewProjection
+                    ubo.directionalLightViewProjection,
+                    completedVsmRequests
                 );
 
                 std::cout << "VSM allocated page count: "

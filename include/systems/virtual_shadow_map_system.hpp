@@ -97,7 +97,8 @@ namespace rap {
 
 		void render(
 			FrameInfo& frameInfo,
-			const glm::mat4& lightViewProjection
+			const glm::mat4& lightViewProjection,
+			const std::vector<uint32_t>& requestedPages
 		);
 		
 	private:
@@ -129,8 +130,7 @@ namespace rap {
 		) const;
 
 		void updatePageAllocation(
-			FrameInfo& frameInfo,
-			const glm::mat4& lightViewProjection
+			const std::vector<uint32_t>& requestedPages
 		);
 
 		void cleanup();

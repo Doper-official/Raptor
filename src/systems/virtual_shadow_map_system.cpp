@@ -901,194 +901,33 @@ namespace rap {
 	}
 
 	void VirtualShadowMapSystem::updatePageAllocation(
-		FrameInfo& frameInfo,
-		const glm::mat4& lightViewProjection
+		const std::vector<uint32_t>& requestedPages
 	) {
-		const uint32_t pageCount = VIRTUAL_PAGE_COUNT;
-
-		//mark every virtual page touched by a scene object's projected AABB
-		std::vector<uint8_t> requested(VIRTUAL_PAGE_TABLE_SIZE, 0);
-
-		std::cout << "\n--- VSM Object Page Requests ---\n";
-
-		for (auto& [id, object] : frameInfo.gameObjects) {
-			(void)id;
-
-			if (!object.model) {
-				continue;
-			}
-
-			glm::vec2 minNdc{
-				std::numeric_limits<float>::max()
-			};
-
-			glm::vec2 maxNdc{
-				-std::numeric_limits<float>::max()
-			};
-
-			const glm::vec3& boundsMin = object.model->getBoundsMin();
-			const glm::vec3& boundsMax = object.model->getBoundsMax();
-
-			std::cout
-				<< "Bounds min: ("
-				<< boundsMin.x << ", "
-				<< boundsMin.y << ", "
-				<< boundsMin.z << ")"
-				<< " | max: ("
-				<< boundsMax.x << ", "
-				<< boundsMax.y << ", "
-				<< boundsMax.z << ")"
-				<< '\n';
-
-			const glm::mat4 modelMatrix = object.transform.mat4();
-			const glm::mat4 lightMatrix =
-				lightViewProjection * object.transform.mat4();
-
-			float minZ = std::numeric_limits<float>::max();
-			float maxZ = -std::numeric_limits<float>::max();
-
-			bool validBounds = true;
-
-			for (uint32_t cornor = 0; cornor < 8; ++cornor) {
-				const glm::vec3 localPosition{
-					(cornor & 1) ? boundsMax.x : boundsMin.x,
-					(cornor & 2) ? boundsMax.y : boundsMin.y,
-					(cornor & 4) ? boundsMax.z : boundsMin.z
-				};
-
-				const glm::vec4 clipPosition =
-					lightMatrix * glm::vec4{ localPosition, 1.f };
-
-				if (std::abs(clipPosition.w) < 0.000001f) {
-					validBounds = false;
-					break;
-				}
-
-				const glm::vec3 ndc =
-					glm::vec3{ clipPosition } / clipPosition.w;
-
-				minNdc = glm::min(minNdc, glm::vec2{ ndc.x, ndc.y });
-				maxNdc = glm::max(maxNdc, glm::vec2{ ndc.x, ndc.y });
-
-				std::cout
-					<< "NDC min: ("
-					<< minNdc.x << ", "
-					<< minNdc.y << ")"
-					<< " | max: ("
-					<< maxNdc.x << ", "
-					<< maxNdc.y << ")"
-					<< '\n';
-
-				minZ = std::min(minZ, ndc.z);
-				maxZ = std::max(maxZ, ndc.z);
-			}
-
-			if (!validBounds) {
-				continue;
-			}
-
-			//entire object is outside the light's depth range?
-			if (maxZ < 0.f || minZ > 1.f) {
-				continue;
-			}
-
-			//entire projected rectangle is outside the lights XY range?
-			if (maxNdc.x < -1.f || minNdc.x > 1.f ||
-				maxNdc.y < -1.f || minNdc.y > 1.f) {
-				continue;
-			}
-
-			//clip the projected rectangle to the virtual shadow map
-			minNdc = glm::clamp(
-				minNdc,
-				glm::vec2{ -1.f },
-				glm::vec2{ 1.f }
+		if (requestedPages.size() != VIRTUAL_PAGE_COUNT) {
+			throw std::runtime_error(
+				"Invalid VSM page request buffer size"
 			);
-
-			maxNdc = glm::clamp(
-				maxNdc,
-				glm::vec2{ -1.f },
-				glm::vec2{ 1.f }
-			);
-
-			//ndc x: left to right
-			const uint32_t minPageX = static_cast<uint32_t>(
-				std::clamp(
-					static_cast<int>(std::floor(
-						(minNdc.x * 0.5f + 0.5f) * pageCount
-					)),
-					0,
-					static_cast<int>(pageCount) - 1
-				)
-				);
-
-			const uint32_t maxPageX = static_cast<uint32_t>(
-				std::clamp(
-					static_cast<int>(std::floor(
-						(maxNdc.x * 0.5f + 0.5f) * pageCount
-					)),
-					0,
-					static_cast<int>(pageCount) - 1
-				)
-				);
-
-			//ndc y is flipped by calculateLightViewProjection()
-			const uint32_t minPageY = static_cast<uint32_t>(
-				std::clamp(
-					static_cast<int>(std::floor(
-						(0.5f - maxNdc.y * 0.5f) * pageCount
-					)),
-					0,
-					static_cast<int>(pageCount) - 1
-				)
-				);
-
-			const uint32_t maxPageY = static_cast<uint32_t>(
-				std::clamp(
-					static_cast<int>(std::floor(
-						(0.5f - minNdc.y * 0.5f) * pageCount
-					)),
-					0,
-					static_cast<int>(pageCount) - 1
-				)
-				);
-
-			const uint32_t objectPageCount =
-				(maxPageX - minPageX + 1) *
-				(maxPageY - minPageY + 1);
-
-			std::cout
-				<< "Object ID: " << id
-				<< " | Model: " << object.model.get()
-				<< " | Position: "
-				<< object.transform.translation.x << ", "
-				<< object.transform.translation.y << ", "
-				<< object.transform.translation.z
-				<< " | Projected pages: " << objectPageCount
-				<< '\n';
-
-			//request every page touched by this projected rectangle
-			for (uint32_t y = minPageY;y <= maxPageY; ++y) {
-				for (uint32_t x = minPageX; x <= maxPageX; ++x) {
-					const uint32_t index = getVirtualPageIndex(x, y);
-					requested[index] = 1;
-				}
-			}
 		}
 
-		//build a list of requested virtualpage indicies
-		std::vector<uint32_t> requestedIndicies;
-		requestedIndicies.reserve(PHYSICAL_PAGE_COUNT);
+		const uint32_t pageCount = VIRTUAL_PAGE_COUNT;
 
-		for (uint32_t index = 0; index < requested.size(); ++index) {
-			if (requested[index]) {
+		//collect pages requested by the GPU
+		std::vector<uint32_t> requestedIndicies;
+
+		for (uint32_t index = 0;
+			index < requestedPages.size();
+			++index) {
+
+			if (requestedPages[index] != 0) {
 				requestedIndicies.push_back(index);
 			}
 		}
 
-		//if the demand exceeds physical capacity, prioritise pages near the centre of the virtual map
+		//temporary capacity policy
+		//prioritise pages near the virtual map center
 		const float center =
 			(static_cast<float>(pageCount) - 1.f) * 0.5f;
+
 
 		std::sort(
 			requestedIndicies.begin(),
@@ -1096,7 +935,6 @@ namespace rap {
 			[pageCount, center](uint32_t a, uint32_t b) {
 				const float ax = static_cast<float>(a % pageCount);
 				const float ay = static_cast<float>(a / pageCount);
-
 				const float bx = static_cast<float>(b % pageCount);
 				const float by = static_cast<float>(b / pageCount);
 
@@ -1108,37 +946,32 @@ namespace rap {
 					(bx - center) * (bx - center) +
 					(by - center) * (by - center);
 
-				if (distanceA == distanceB) {
-					return a < b;
-				}
-
-				return distanceA < distanceB;
+				return distanceA == distanceB
+					? a < b
+					: distanceA < distanceB;
 			}
 		);
 
 		std::cout
-			<< "VSM requested virtual pages: "
+			<< "GPU request virtual pages: "
 			<< requestedIndicies.size()
-			<< " / " << VIRTUAL_PAGE_TABLE_SIZE
 			<< '\n';
 
-		std::cout
-			<< "VSM physical capacity: "
-			<< PHYSICAL_PAGE_COUNT
-			<< '\n';
+		//respect physical atlas capacity for now
 		if (requestedIndicies.size() > PHYSICAL_PAGE_COUNT) {
 			requestedIndicies.resize(PHYSICAL_PAGE_COUNT);
 		}
 
-		//rebuild the final set of pages we can ACTUALLY keep....................................... e
-		std::vector<uint8_t> selected(VIRTUAL_PAGE_TABLE_SIZE, 0);
+		std::vector<uint8_t> selected(
+			VIRTUAL_PAGE_TABLE_SIZE,
+			0
+		);
 
 		for (const uint32_t index : requestedIndicies) {
 			selected[index] = 1;
-		}
+ 		}
 
-
-		//release pages that are no longer selected 
+		//release pages no longer needed
 		for (uint32_t index = 0; index < pageTable.size(); ++index) {
 			if (pageTable[index] != INVALID_PAGE && !selected[index]) {
 				const uint32_t x = index % pageCount;
@@ -1149,7 +982,7 @@ namespace rap {
 			}
 		}
 
-		//allocated only selected pages
+		//allocate only newly requested pages
 		for (const uint32_t index : requestedIndicies) {
 			if (pageTable[index] != INVALID_PAGE) {
 				continue;
@@ -1166,9 +999,10 @@ namespace rap {
 
 	void VirtualShadowMapSystem::render(
 		FrameInfo& frameInfo,
-		const glm::mat4& lightViewProjection
+		const glm::mat4& lightViewProjection,
+		const std::vector<uint32_t>& requestedPages
 	) {
-		updatePageAllocation(frameInfo, lightViewProjection);
+		updatePageAllocation(requestedPages);
 
 		const uint64_t currentSignature =
 			calculateShadowSceneSignature(
