@@ -903,7 +903,7 @@ namespace rap {
 	void VirtualShadowMapSystem::updatePageAllocation(
 		const std::vector<uint32_t>& requestedPages
 	) {
-		if (requestedPages.size() != VIRTUAL_PAGE_COUNT) {
+		if (requestedPages.size() != VIRTUAL_PAGE_TABLE_SIZE) {
 			throw std::runtime_error(
 				"Invalid VSM page request buffer size"
 			);
