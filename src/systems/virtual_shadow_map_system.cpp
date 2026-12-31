@@ -895,7 +895,7 @@ namespace rap {
 			pageCount - 2.f * static_cast<float>(virtualPageX) - 1.f;
 
 		pageTransform[3][1] =
-			2.f * static_cast<float>(virtualPageY) - pageCount + 1.f;
+			pageCount - 2.f * static_cast<float>(virtualPageY) - 1.f;
 
 		return pageTransform * lightViewProjection;
 	}

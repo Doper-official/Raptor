@@ -1,3 +1,4 @@
+
 #version 450
 
 layout(location = 0) in vec2 fragUV;
@@ -33,9 +34,8 @@ layout(set = 1, binding = 2) uniform sampler2D depthSampler;
 layout(set = 1, binding = 3) uniform sampler2DShadow directionalShadowSampler;
 layout(set = 1, binding = 5) uniform sampler2D vsmDepthAtlas;
 
-// Hardware-filtered directional shadows.
+// Regular directional shadow map.
 float calculateDirectionalShadow(vec3 worldPos, vec3 normal, vec3 lightDir) {
-
   vec4 lightClip = ubo.directionalLightViewProjection * vec4(worldPos, 1.0);
 
   if (lightClip.w <= 0.0) {
@@ -45,9 +45,9 @@ float calculateDirectionalShadow(vec3 worldPos, vec3 normal, vec3 lightDir) {
   vec3 lightNdc = lightClip.xyz / lightClip.w;
   vec2 shadowUV = lightNdc.xy * 0.5 + 0.5;
 
-  // Outside the light camera = no shadow.
-  if (lightNdc.z < 0.0 || lightNdc.z > 1.0 || shadowUV.x < 0.0 ||
-      shadowUV.x > 1.0 || shadowUV.y < 0.0 || shadowUV.y > 1.0) {
+  if (lightNdc.z < 0.0 || lightNdc.z > 1.0 ||
+      any(lessThan(shadowUV, vec2(0.0))) ||
+      any(greaterThan(shadowUV, vec2(1.0)))) {
     return 0.0;
   }
 
@@ -55,14 +55,13 @@ float calculateDirectionalShadow(vec3 worldPos, vec3 normal, vec3 lightDir) {
 
   float bias = max(0.0012 * (1.0 - nDotL), 0.00025);
 
-  // Hardware performs bilinear interpolation
-  // between neighboring depth-comparison results.
   float shadowVisibility =
       texture(directionalShadowSampler, vec3(shadowUV, lightNdc.z - bias));
 
   return 1.0 - shadowVisibility;
 }
 
+// Virtual Shadow Map.
 float calculateVsmShadow(vec3 worldPos, vec3 normal, vec3 lightDir) {
   vec4 lightClip = ubo.directionalLightViewProjection * vec4(worldPos, 1.0);
 
@@ -79,35 +78,39 @@ float calculateVsmShadow(vec3 worldPos, vec3 normal, vec3 lightDir) {
     return 0.0;
   }
 
-  // virtual page coordinates
   const float VIRTUAL_PAGE_COUNT = 128.0;
+  const float PAGE_SIZE = 128.0;
+  const float ATLAS_SIZE = 4096.0;
 
-  vec2 virtualPage = floor(shadowUV * VIRTUAL_PAGE_COUNT);
+  // Match the Y orientation used by the page-marking shader.
+  vec2 virtualUV = vec2(shadowUV.x, 1.0 - shadowUV.y);
 
-  // fetch physical pageindex
-  uint physicalPage = imageLoad(virtualPageTable, ivec2(virtualPage)).r;
+  vec2 pagePosition = virtualUV * VIRTUAL_PAGE_COUNT;
+
+  ivec2 virtualPage = ivec2(floor(pagePosition));
+
+  virtualPage = clamp(virtualPage, ivec2(0), ivec2(127));
+
+  // Fetch physical page index.
+  uint physicalPage = imageLoad(virtualPageTable, virtualPage).r;
 
   if (physicalPage == 0xFFFFFFFFu) {
     return 0.0;
   }
 
-  // decode physical atlas coords
-  const float ATLAS_PAGE_COUNT = 32.0;
-  const float PAGE_SIZE = 128.0;
-  const float ATLAS_SIZE = 4096.0;
-
+  // Decode physical atlas coordinates.
   vec2 physicalPageCoord = vec2(physicalPage % 32u, physicalPage / 32u);
 
-  // position inside virtual page
-  vec2 localUV = fract(shadowUV * VIRTUAL_PAGE_COUNT);
+  // Position inside virtual page.
+  vec2 localUV = fract(pagePosition);
 
-  // CONVERT TO PHYSICAL ATLAS uv
+  // Convert to physical atlas UV.
   vec2 atlasTexel =
       physicalPageCoord * PAGE_SIZE + localUV * PAGE_SIZE + vec2(0.5);
 
   vec2 atlasUV = atlasTexel / ATLAS_SIZE;
 
-  // depth compar
+  // Read stored depth.
   float storeDepth = texture(vsmDepthAtlas, atlasUV).r;
 
   float nDotL = max(dot(normal, lightDir), 0.0);
@@ -124,7 +127,6 @@ void main() {
   float depth = texture(depthSampler, uv).r;
 
   if (depth >= 0.999999) {
-    // The skybox has already filled this pixel.
     discard;
   }
 
@@ -146,7 +148,7 @@ void main() {
   // Ambient illumination.
   vec3 lighting = ubo.ambientLightColor.rgb * ubo.ambientLightColor.w * albedo;
 
-  // Flip stored ray direction to point toward the sun.
+  // Direction toward the sun.
   vec3 lightDir = normalize(-ubo.directionalLightDirection.xyz);
 
   vec3 directionalColor =
@@ -155,8 +157,9 @@ void main() {
   // Directional diffuse.
   float diffuseFactor = max(dot(normal, lightDir), 0.0);
 
+  // Use VSM instead of the regular shadow map.
   float shadow = diffuseFactor > 0.0
-                     ? calculateDirectionalShadow(worldPos, normal, lightDir)
+                     ? calculateVsmShadow(worldPos, normal, lightDir)
                      : 0.0;
 
   float visibility = 1.0 - shadow;
@@ -178,7 +181,6 @@ void main() {
   lighting += diffuseLight + specularLight;
 
   // Point lights.
-  // No shadow maps for point lights yet.
   int lightCount = clamp(ubo.numLights, 0, MAX_LIGHTS);
 
   for (int i = 0; i < lightCount; ++i) {
